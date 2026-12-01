@@ -1,5 +1,5 @@
 """
-SH STOCK 종목별 대차잔고 체크 (update-data 워크플로가 하루 2번 실행 → live/lend.json)
+SH STOCK 종목별 대차잔고 체크 (lending 워크플로가 평일 14:20·17:00 실행 → live/lend.json)
   python tools/fetch_lending.py [출력파일]      → 기본: lend.json
 
 출처: 공공데이터포털 '금융위원회_주식대차거래정보'(한국예탁결제원 자료, 공공누리 4유형: 출처표시·상업적 이용금지·변경금지)

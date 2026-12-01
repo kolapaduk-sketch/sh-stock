@@ -32,8 +32,11 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
           TZ: Asia/Seoul
-          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY || vars.DATA_GO_KR_KEY }}
+          KEY_IN_SECRET: ${{ secrets.DATA_GO_KR_KEY != '' }}
+          KEY_IN_VAR: ${{ vars.DATA_GO_KR_KEY != '' }}
         run: |
+          echo "키 위치 확인(값은 출력 안 함): secret=$KEY_IN_SECRET variable=$KEY_IN_VAR"
           git config user.name "sh-stock-bot"
           git config user.email "actions@users.noreply.github.com"
           if python tools/fetch_lending.py lend.json > log.txt 2>&1; then
@@ -42,7 +45,7 @@ jobs:
             bash tools/push_live.sh lend.json lend_status.txt
           else
             cat log.txt
-            printf "fail %s\n%s\n" "$(date '+%Y-%m-%d %H:%M')" "$(tail -3 log.txt)" > lend_status.txt
+            printf "fail %s\nsecret=%s variable=%s\n%s\n" "$(date '+%Y-%m-%d %H:%M')" "$KEY_IN_SECRET" "$KEY_IN_VAR" "$(tail -3 log.txt)" > lend_status.txt
             bash tools/push_live.sh lend_status.txt
             exit 1
           fi

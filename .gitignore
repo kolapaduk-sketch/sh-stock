@@ -13,3 +13,6 @@ tools/verify_report.txt
 # 직원 안내 자료 등 공개 저장소에 올리지 않을 문서
 *.pptx
 *.pdf
+
+# 공공데이터포털 인증키 (로컬 테스트용, 절대 올리지 않음)
+datagokr_key.txt

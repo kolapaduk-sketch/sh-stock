@@ -36,7 +36,7 @@ jobs:
           KEY_IN_SECRET: ${{ secrets.DATA_GO_KR_KEY != '' }}
           KEY_IN_VAR: ${{ vars.DATA_GO_KR_KEY != '' }}
         run: |
-          echo "키 위치 확인(값은 출력 안 함): secret=$KEY_IN_SECRET variable=$KEY_IN_VAR"
+          echo "키 위치 확인(값은 출력하지 않음): secret=$KEY_IN_SECRET variable=$KEY_IN_VAR"
           git config user.name "sh-stock-bot"
           git config user.email "actions@users.noreply.github.com"
           if python tools/fetch_lending.py lend.json > log.txt 2>&1; then

@@ -952,7 +952,29 @@ function hmSectors(pool) {
     return { name, v, list: list.sort((a, b) => b.mcap - a.mcap), chg: list.reduce((a, s) => a + s.mcap * (s.chg || 0), 0) / v };
   }).sort((a, b) => b.v - a.v);
 }
-const hmWhen = () => LIVE ? (liveTime ? `● 실시간 ${liveTime} · 15초마다 자동 갱신` : "실시간 시세 불러오는 중…") : `${DATA_ASOF.slice(5)} 수집 기준 · 실시간은 PC에서 'SH STOCK 실시간' 실행 시`;
+const hmWhen = () => LIVE ? (liveTime ? `● 실시간 ${liveTime} · 15초마다 자동 갱신` : "실시간 시세 불러오는 중…")
+  : hmRemoteAt ? `${hmRemoteOpen ? "● 장중 " : ""}${hmRemoteAt.slice(5)} 시세 기준 · 장중 10분마다 자동 갱신` : `${DATA_ASOF.slice(5)} 수집 기준 · 장중에는 10분마다 자동 갱신`;
+// GitHub 버전: 장중 시세는 클라우드(Actions)가 10분마다 'live' 브랜치에 올리는 heatmap.json 을 읽는다
+const HM_REMOTE = "https://raw.githubusercontent.com/kolapaduk-sketch/sh-stock/live/heatmap.json";
+let hmRemoteAt = null, hmRemoteOpen = false, hmRemoteTry = 0;
+async function hmRemote(force) {
+  if (LIVE || document.hidden || (!force && Date.now() - hmRemoteTry < 110000)) return;
+  hmRemoteTry = Date.now();
+  try {
+    const d = await (await fetch(HM_REMOTE + "?t=" + Math.floor(Date.now() / 60000), { cache: "no-store" })).json();
+    if (!d.asof || d.asof <= DATA_ASOF || d.asof === hmRemoteAt) return;   // 하루 수집(data.js)보다 오래된 시세면 쓰지 않음
+    for (const [c, [price, chg]] of Object.entries(d.quotes || {})) {
+      const s = byCode[c];
+      if (!s || price == null) continue;
+      s.price = price; if (chg != null) s.chg = chg;
+    }
+    for (const n of d.indices || []) { const m = MARKET.find(x => x.name === n.name); if (m) { m.value = n.value; m.chg = n.chg; } }
+    hmRemoteAt = d.asof; hmRemoteOpen = d.status === "OPEN";
+    applyLive(); renderTicker();
+    if (hmOn()) updateHeatmap();
+  } catch {}
+}
+setInterval(() => { if (hmOn()) hmRemote(); }, 30000);
 function viewHeatmap() {
   const mk = state.hmMkt || "all", pool = hmPool();
   return `<div class="sec-title">국내 증시 히트맵</div>
@@ -1087,7 +1109,7 @@ function render() {
   $("#v-" + state.view).innerHTML = VIEWS[state.view]();
   for (const id of Object.keys(PICKERS)) bindSearch(id, PICKERS[id]);
   if (state.view === "screen") renderScreenerResults();
-  if (hmOn()) { drawHeatmap(); hmW = ($("#hm") || {}).clientWidth || 0; }
+  if (hmOn()) { drawHeatmap(); hmW = ($("#hm") || {}).clientWidth || 0; hmRemote(); }
   ensureDetails();
   if (LIVE) { applyLive(); clearTimeout(window._liveSoon); window._liveSoon = setTimeout(liveTick, 300); }
   const tray = $("#tray");

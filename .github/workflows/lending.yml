@@ -1,4 +1,4 @@
-# SH STOCK — 종목별 대차잔고 (공공데이터포털, 인증키는 GitHub Secrets 의 DATA_GO_KR_KEY)
+# SH STOCK — 종목별 대차잔고 (공공데이터포털, 인증키는 GitHub 저장소 Secrets(Actions) 의 DATA_GO_KR_KEY)
 # 자료는 기준일 다음 영업일 13시 이후 공개 → 평일 14:20 KST 에 수집 (예비 17:00). live/lend.json 으로 덮어쓴다.
 # 성공·실패 여부와 원인 한 줄(인증키 값은 쓰지 않음)을 live/lend_status.txt 로 남겨 앱 밖에서 확인할 수 있게 한다.
 name: lending

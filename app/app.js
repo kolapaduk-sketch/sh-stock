@@ -1078,6 +1078,7 @@ function hmTip(s) {
 }
 const hmOn = () => state.view === "flow" && (state.flowTab || "map") === "map";
 let hmW = 0;
+window.addEventListener("resize", () => { if (fgOn()) drawFg(); });
 window.addEventListener("resize", () => { const b = document.getElementById("hm"); if (hmOn() && b && b.clientWidth !== hmW) { hmW = b.clientWidth; drawHeatmap(); } });
 
 /* ── 오늘의 수급 (국내) ── */
@@ -1105,8 +1106,94 @@ function invBars(f) {
 }
 function viewMarket() {
   const tab = state.flowTab || "map";
-  return `<div style="margin-bottom:12px">${seg([["map", "히트맵"], ["tg", "시황"], ["flow", "수급"]], tab, "flowtab", "seg-navy")}</div>`
-    + (tab === "map" ? viewHeatmap() : tab === "tg" ? viewTg() : viewFlow());
+  return `<div style="margin-bottom:12px">${seg([["map", "히트맵"], ["tg", "시황"], ["fg", "심리"], ["flow", "수급"]], tab, "flowtab", "seg-navy")}</div>`
+    + (tab === "map" ? viewHeatmap() : tab === "tg" ? viewTg() : tab === "fg" ? viewFg() : viewFlow());
+}
+
+/* ── 공포·탐욕 지수 (클라우드가 하루 2번 live/fg.json 갱신) ── */
+const FG_URL = "https://raw.githubusercontent.com/kolapaduk-sketch/sh-stock/live/fg.json";
+let FG = null, fgTry = 0, fgErr = false;
+const fgOn = () => state.view === "flow" && state.flowTab === "fg";
+async function fgLoad(force) {
+  if (document.hidden || (!force && Date.now() - fgTry < 600000)) return;
+  fgTry = Date.now();
+  try {
+    const d = await (await fetch(FG_URL + "?t=" + Math.floor(Date.now() / 600000), { cache: "no-store" })).json();
+    fgErr = false;
+    if (FG && FG.fetched === d.fetched) return;
+    FG = d;
+  } catch { fgErr = !FG; }
+  if (fgOn()) render();
+}
+setInterval(() => { if (fgOn()) fgLoad(); }, 60000);
+const fgColor = v => v == null ? hmColor(null) : hmColor((v - 50) / 50 * HM_RANGE);   // 공포 파랑 · 중립 회색 · 탐욕 빨강
+const fgRate = v => v == null ? "-" : v < 25 ? "극단적 공포" : v < 45 ? "공포" : v <= 55 ? "중립" : v <= 75 ? "탐욕" : "극단적 탐욕";
+const fgN = v => v == null ? "-" : Math.round(v);
+function viewFg() {
+  if (!FG) {
+    fgLoad(true);
+    return `<div class="sec-title">공포·탐욕 지수</div><div class="empty"><b>${fgErr ? "지수를 불러오지 못했습니다" : "불러오는 중…"}</b><p>${fgErr ? "인터넷 연결을 확인한 뒤 새로고침 버튼을 눌러 주세요." : ""}</p></div>`;
+  }
+  const reg = state.fgReg || "kr", X = FG[reg];
+  const head = `<div class="sec-title">공포·탐욕 지수</div>
+  <div class="sec-sub">${reg === "kr" ? "한국: SH STOCK 자체 산출 · 매일 장 마감 후 갱신" : "미국: CNN Fear & Greed Index · 매일 미국장 마감 후 갱신"}</div>
+  ${seg([["kr", "한국"], ["us", "미국"]], reg, "fgreg")}`;
+  if (!X) return head + `<div class="empty"><b>${reg === "kr" ? "한국" : "미국"} 지수를 아직 받지 못했습니다</b></div>`;
+  const ticks = [[0, ""], [25, ""], [45, ""], [55, ""], [75, ""], [100, ""]];
+  return head + `
+  <div class="card fg-hero">
+    <div class="fg-top"><div><b class="fg-score" style="color:${fgColor(X.score)}">${fgN(X.score)}</b><span class="fg-rate">${X.rating || fgRate(X.score)}</span></div><span class="card-s">${X.asof} 기준</span></div>
+    <div class="fg-scale"><i style="background:linear-gradient(90deg,${fgColor(0)},${fgColor(50)},${fgColor(100)})"></i><em style="left:${X.score}%"></em></div>
+    <div class="fg-lab"><span>극단적 공포</span><span>공포</span><span>중립</span><span>탐욕</span><span>극단적 탐욕</span></div>
+    <div class="fg-prev">${Object.entries(X.prev || {}).map(([k, v]) => `<div><span>${k}</span><b class="num">${fgN(v)}</b><small>${fgRate(v)}</small></div>`).join("")}</div>
+  </div>
+  <div class="card">
+    <div class="card-h"><div class="card-t">최근 1년 추이</div><div class="card-s">25 미만 극단적 공포 · 75 초과 극단적 탐욕</div></div>
+    <div class="fg-chart" id="fg-chart"></div>
+  </div>
+  <div class="card">
+    <div class="card-h"><div class="card-t">구성 지표</div><div class="card-s">각 0~100점${reg === "kr" ? " · 평균이 지수" : ""}</div></div>
+    ${X.components.map(c => `<div class="fg-comp">
+      <div class="fg-ch"><b>${esc(c.name)}</b><span class="num">${fgN(c.score)} · ${c.rating || fgRate(c.score)}</span></div>
+      <div class="fg-bar"><i style="width:${c.score ?? 0}%;background:${fgColor(c.score)}"></i></div>
+      ${c.desc ? `<small>${esc(c.desc)}${c.value != null && c.key !== "breadth" ? ` · 현재 ${c.value > 0 && c.key !== "vol" ? "+" : ""}${c.value}${c.unit}` : ""}</small>` : ""}
+    </div>`).join("")}
+  </div>
+  <p class="note" style="padding:0 4px">${reg === "kr"
+    ? "한국 지수는 공식 지수가 아니라 SH STOCK이 공개 데이터(네이버 지수·Yahoo 환율·분석 대상 종목 종가)로 계산한 참고 지표입니다. 각 지표를 최근 1년 중 위치(백분위)로 0~100점으로 바꿔 평균했으며, 과거 수익률로 검증한 적은 없습니다."
+    : "미국 지수는 CNN Business의 Fear & Greed Index를 그대로 옮긴 것입니다(출처 CNN). 7개 지표의 평균입니다."} 시장 심리를 보여줄 뿐 매수·매도 시점을 알려주지 않습니다.</p>
+  ${disclaimer}`;
+}
+// 1년 추이 선 그래프 (구간 배경 + 마우스·터치로 날짜별 값 확인)
+function drawFg() {
+  const box = document.getElementById("fg-chart"), X = FG && FG[state.fgReg || "kr"];
+  if (!box || !X) return;
+  const pts = X.hist.filter(h => h[1] != null), W = box.clientWidth, H = 190, L = 26, R = 8, T = 8, B = 22;
+  if (pts.length < 2) { box.innerHTML = `<div class="empty-note">추이 데이터가 없습니다</div>`; return; }
+  const x = i => L + (W - L - R) * i / (pts.length - 1), y = v => T + (H - T - B) * (1 - v / 100);
+  const band = [[0, 25], [25, 45], [45, 55], [55, 75], [75, 100]].map(([a, b]) => `<rect x="${L}" y="${y(b)}" width="${W - L - R}" height="${y(a) - y(b)}" fill="${fgColor((a + b) / 2)}" opacity=".1"/>`).join("");
+  const grid = [0, 25, 50, 75, 100].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${L - 5}" y="${y(v) + 3.5}" text-anchor="end">${v}</text>`).join("");
+  const months = [];
+  pts.forEach((p, i) => { if (i && p[0].slice(5, 7) !== pts[i - 1][0].slice(5, 7) && +p[0].slice(5, 7) % 3 === 1) months.push(`<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${p[0].slice(2, 4)}.${p[0].slice(5, 7)}</text>`); });
+  const line = pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p[1]).toFixed(1)}`).join("");
+  const last = pts[pts.length - 1];
+  box.innerHTML = `<svg width="${W}" height="${H}" class="fg-svg">${band}${grid}${months.join("")}
+    <path d="${line}" fill="none" stroke="var(--navy)" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="${x(pts.length - 1)}" cy="${y(last[1])}" r="4" fill="${fgColor(last[1])}" stroke="var(--card)" stroke-width="2"/>
+    <g id="fg-hov" style="display:none"><line y1="${T}" y2="${H - B}" stroke="var(--t3)" stroke-dasharray="3 3"/><circle r="4" stroke="var(--card)" stroke-width="2"/></g>
+    <rect x="${L}" y="0" width="${W - L - R}" height="${H}" fill="transparent" id="fg-hit"/></svg><div class="fg-tip" id="fg-tip"></div>`;
+  const hit = $("#fg-hit"), hov = $("#fg-hov"), tip = $("#fg-tip");
+  const move = e => {
+    const r = hit.getBoundingClientRect(), cx = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+    const i = Math.max(0, Math.min(pts.length - 1, Math.round(cx / r.width * (pts.length - 1)))), p = pts[i];
+    hov.style.display = ""; hov.querySelector("line").setAttribute("x1", x(i)); hov.querySelector("line").setAttribute("x2", x(i));
+    const c = hov.querySelector("circle"); c.setAttribute("cx", x(i)); c.setAttribute("cy", y(p[1])); c.setAttribute("fill", fgColor(p[1]));
+    tip.style.display = "block"; tip.innerHTML = `${p[0]}<br><b>${fgN(p[1])}</b> ${fgRate(p[1])}`;
+    tip.style.left = Math.min(Math.max(x(i) - 50, 0), W - 104) + "px";
+  };
+  const out = () => { hov.style.display = "none"; tip.style.display = "none"; };
+  hit.addEventListener("mousemove", move); hit.addEventListener("touchmove", move, { passive: true }); hit.addEventListener("touchstart", move, { passive: true });
+  hit.addEventListener("mouseleave", out); hit.addEventListener("touchend", out);
 }
 
 /* ── 텔레그램 시황 모아보기 (클라우드가 06~24시 10분마다 live/brief.json 갱신) ── */
@@ -1215,6 +1302,7 @@ function render() {
   $("#v-" + state.view).innerHTML = VIEWS[state.view]();
   for (const id of Object.keys(PICKERS)) bindSearch(id, PICKERS[id]);
   if (state.view === "screen") renderScreenerResults();
+  if (fgOn()) drawFg();
   if (hmOn()) { drawHeatmap(); hmW = ($("#hm") || {}).clientWidth || 0; hmReg() === "US" ? usRemote() : hmRemote(); }
   ensureDetails();
   if (LIVE) { applyLive(); clearTimeout(window._liveSoon); window._liveSoon = setTimeout(liveTick, 300); }
@@ -1245,6 +1333,7 @@ const ACTIONS = {
   flowtab: a => { state.flowTab = a; render(); },
   hmmkt: a => { state.hmMkt = a; render(); },
   hmreg: a => { state.hmReg = a; render(); },
+  fgreg: a => { state.fgReg = a; render(); },
   hmsess: a => { state.hmSess = a; render(); },
   fside: a => { state.fSide = a; render(); },
   oside: a => { state.oSide = a; render(); },

@@ -515,3 +515,21 @@ a.news:hover b{color:var(--brand)}
 .hm-t:active{filter:brightness(1.25)}
 .hm-legend{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--t3);margin-top:8px;padding:0 2px}
 .hm-legend i{flex:1;height:6px;border-radius:99px}
+
+/* 텔레그램 시황 */
+.tg-chs{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px;padding-bottom:2px}
+.tg-chs .chip{white-space:nowrap;flex:none}
+.tg-chs .chip.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.tg-q{width:100%;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13.5px;margin-bottom:12px;background:#fff}
+.tg-post{padding:14px 15px}
+.tg-h{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:12px;color:var(--t3)}
+.tg-h em{font-style:normal;font-weight:700;color:var(--brand);background:var(--brand-soft);border-radius:6px;padding:2px 7px}
+.tg-ph{margin-left:auto;background:var(--line-2);border-radius:5px;padding:1px 6px;font-size:10.5px}
+.tg-body{font-size:13.5px;line-height:1.62;white-space:pre-wrap;word-break:break-word;color:var(--t1)}
+.tg-body.clip{max-height:15.5em;overflow:hidden;-webkit-mask-image:linear-gradient(#000 75%,transparent)}
+.tg-body a,.tg-link{color:var(--brand);word-break:break-all}
+.tg-link{display:block;font-size:12px;margin-top:6px}
+.tg-more{color:var(--brand);font-size:12.5px;font-weight:700;margin-top:6px}
+.tg-act{display:flex;gap:8px;margin-top:12px;border-top:1px solid var(--line-2);padding-top:10px}
+.tg-act a,.tg-act button{font-size:12.5px;font-weight:700;color:var(--navy);background:var(--line-2);border-radius:9px;padding:7px 12px;text-decoration:none}
+.tg-act button[data-act=tgshare]{margin-left:auto;background:#FEE500;color:#191919}

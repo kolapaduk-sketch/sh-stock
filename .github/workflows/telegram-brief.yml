@@ -1,0 +1,55 @@
+# SH STOCK — 텔레그램 시황 모아보기 (PC 없이, 매일 06:00~24:00 KST 10분마다)
+# 공개 채널 웹 미리보기(t.me/s/채널)를 읽어 brief.json 을 'live' 브랜치에 덮어쓴다(tools/push_live.sh).
+# 앱 '시장 > 시황' 화면이 raw.githubusercontent.com 에서 이 파일을 읽는다. 사이트 재배포는 하지 않음.
+#
+# GitHub 예약 실행은 늦거나 빠질 수 있어서, 한 번 시작되면 약 5시간 40분 동안 10분마다 스스로 반복한다.
+# 예약은 30분마다 걸어 두고, 이미 돌고 있으면 대기했다가 앞 실행이 끝나면 이어서 시작(대기는 최근 1개만 유지).
+name: telegram-brief
+
+on:
+  schedule:
+    - cron: "*/30 21-23 * * *"   # 06:00~08:59 KST
+    - cron: "*/30 0-14 * * *"    # 09:00~23:59 KST
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: telegram-brief
+  cancel-in-progress: false
+
+jobs:
+  brief:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 10분마다 수집 → live 브랜치에 올리기
+        env:
+          PYTHONIOENCODING: utf-8
+          PYTHONUNBUFFERED: "1"
+          TZ: Asia/Seoul
+        run: |
+          git config user.name "sh-stock-bot"
+          git config user.email "actions@users.noreply.github.com"
+          once=${{ github.event_name == 'workflow_dispatch' }}
+          START=$(date +%s)
+          while true; do
+            T0=$(date +%s)
+            H=$(date +%-H)
+            if [ "$once" != "true" ] && [ "$H" -lt 6 ]; then echo "06시 전 — 종료"; break; fi
+            # 기존에 모아 둔 글을 이어받아 새 글만 추가
+            git fetch -q origin +refs/heads/live:refs/remotes/origin/live 2>/dev/null && git show origin/live:brief.json > brief.json 2>/dev/null || rm -f brief.json
+            if python tools/fetch_brief.py brief.json; then
+              bash tools/push_live.sh brief.json || echo "push 실패 — 다음 회차에 재시도"
+            else
+              echo "수집 실패 — 다음 회차에 재시도"
+            fi
+            [ "$once" = "true" ] && break
+            if [ $(( $(date +%s) - START )) -gt 20400 ]; then echo "5시간 40분 경과 — 다음 예약 실행에 넘김"; break; fi
+            WAIT=$(( 600 - ($(date +%s) - T0) )); [ "$WAIT" -gt 0 ] && sleep "$WAIT"
+          done

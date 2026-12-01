@@ -1057,7 +1057,65 @@ function invBars(f) {
 }
 function viewMarket() {
   const tab = state.flowTab || "map";
-  return `<div style="margin-bottom:12px">${seg([["map", "히트맵"], ["flow", "수급"]], tab, "flowtab", "seg-navy")}</div>` + (tab === "map" ? viewHeatmap() : viewFlow());
+  return `<div style="margin-bottom:12px">${seg([["map", "히트맵"], ["tg", "시황"], ["flow", "수급"]], tab, "flowtab", "seg-navy")}</div>`
+    + (tab === "map" ? viewHeatmap() : tab === "tg" ? viewTg() : viewFlow());
+}
+
+/* ── 텔레그램 시황 모아보기 (클라우드가 06~24시 10분마다 live/brief.json 갱신) ── */
+const TG_URL = "https://raw.githubusercontent.com/kolapaduk-sketch/sh-stock/live/brief.json";
+let TG = null, tgTry = 0, tgErr = false;
+const tgOn = () => state.view === "flow" && state.flowTab === "tg";
+async function tgLoad(force) {
+  if (document.hidden || (!force && Date.now() - tgTry < 110000)) return;
+  tgTry = Date.now();
+  try {
+    const d = await (await fetch(TG_URL + "?t=" + Math.floor(Date.now() / 60000), { cache: "no-store" })).json();
+    tgErr = false;
+    if (TG && TG.updated === d.updated) return;
+    TG = d;
+  } catch { tgErr = !TG; }
+  if (tgOn()) render();
+}
+setInterval(() => { if (tgOn()) tgLoad(); }, 30000);
+const tgName = ch => ((TG && TG.channels.find(c => c.ch === ch)) || {}).name || ch;
+const tgTitle = ch => (TG && TG.titles[ch]) || ch;
+const tgWhen = t => { const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10); return t.startsWith(today) ? t.slice(11) : t.slice(5).replace("-", "/"); };
+// 본문: 글자 이스케이프 후 주소만 링크로
+const tgText = t => esc(t).replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u.length > 48 ? u.slice(0, 45) + "…" : u}</a>`);
+function viewTg() {
+  if (!TG) {
+    tgLoad(true);
+    return `<div class="sec-title">텔레그램 시황</div><div class="empty"><b>${tgErr ? "시황을 불러오지 못했습니다" : "시황 불러오는 중…"}</b><p>${tgErr ? "인터넷 연결을 확인한 뒤 새로고침 버튼을 눌러 주세요." : ""}</p></div>`;
+  }
+  const ch = state.tgCh || "all", q = (state.tgQ || "").trim().toLowerCase();
+  let list = TG.posts.filter(p => (ch === "all" || p.ch === ch) && (!q || p.text.toLowerCase().includes(q)));
+  const more = list.length > (state.tgN || 30);
+  list = list.slice(0, state.tgN || 30);
+  return `<div class="sec-title">텔레그램 시황</div>
+  <div class="sec-sub">미래에셋증권 리서치 공개 채널 · ${TG.updated.slice(5)} 갱신 · 06~24시 10분마다 자동</div>
+  <div class="tg-chs">${[["all", "전체"]].concat(TG.channels.map(c => [c.ch, c.name])).map(([v, l]) => `<button class="chip ${ch === v ? "on" : ""}" data-act="tgch" data-arg="${v}">${esc(l)}</button>`).join("")}</div>
+  <input class="tg-q" id="tg-q" type="search" placeholder="글 검색 (예: 반도체, FOMC)" value="${esc(state.tgQ || "")}">
+  ${list.length ? list.map(tgCard).join("") : `<div class="empty"><b>해당하는 글이 없습니다</b></div>`}
+  ${more ? `<button class="btn-pri" data-act="tgmore">이전 글 더 보기</button>` : ""}
+  <p class="note" style="padding:0 4px">공개 텔레그램 채널(t.me/s) 글을 그대로 모은 것이며 SH STOCK이 작성·검토한 내용이 아닙니다. 사진·첨부 자료는 '원문'에서 확인하세요. 공유 시 출처를 함께 남겨 주세요.</p>`;
+}
+function tgCard(p) {
+  const key = p.ch + "/" + p.id, open = state.tgOpen && state.tgOpen[key], long = p.text.length > 420 || p.text.split("\n").length > 12;
+  return `<div class="card tg-post">
+    <div class="tg-h"><em>${esc(tgName(p.ch))}</em><span>${tgWhen(p.t)}</span>${p.photo ? `<span class="tg-ph">사진</span>` : ""}</div>
+    <div class="tg-body ${long && !open ? "clip" : ""}">${tgText(p.text) || `<i style="color:var(--t3)">(사진·파일만 있는 글)</i>`}</div>
+    ${long ? `<button class="tg-more" data-act="tgopen" data-arg="${key}">${open ? "접기" : "더 보기"}</button>` : ""}
+    ${(p.links || []).map(u => `<a class="tg-link" href="${esc(u)}" target="_blank" rel="noopener">🔗 ${esc(u.replace(/^https?:\/\//, "").slice(0, 60))}</a>`).join("")}
+    <div class="tg-act"><a href="https://t.me/${p.ch}/${p.id}" target="_blank" rel="noopener">원문</a><button data-act="tgshare" data-arg="${key}">공유 (카톡)</button><button data-act="tgcopy" data-arg="${key}">복사</button></div>
+  </div>`;
+}
+const tgPost = key => TG.posts.find(p => p.ch + "/" + p.id === key);
+const tgShareText = p => `${tgTitle(p.ch).startsWith("[") ? tgTitle(p.ch) : `[${tgTitle(p.ch)}]`} ${p.t}\n\n${p.text}${(p.links || []).length ? "\n\n" + p.links.join("\n") : ""}\n\n원문: https://t.me/${p.ch}/${p.id}`;
+async function tgShare(key) {
+  const p = tgPost(key); if (!p) return;
+  const text = tgShareText(p);
+  if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === "AbortError") return; } }
+  copyText(text, "복사했습니다 · 카톡 대화방에 붙여넣기 하세요");
 }
 function viewFlow() {
   const mk = state.flowMkt || "KOSPI";
@@ -1156,6 +1214,11 @@ const ACTIONS = {
   perfmkt: a => { state.perfMkt = a; render(); },
   perfbase: a => { state.perfBase = a; render(); },
   refresh: () => refreshAll(),
+  tgch: a => { state.tgCh = a; state.tgN = 30; render(); },
+  tgmore: () => { state.tgN = (state.tgN || 30) + 30; render(); },
+  tgopen: a => { state.tgOpen = state.tgOpen || {}; state.tgOpen[a] = !state.tgOpen[a]; render(); },
+  tgshare: a => tgShare(a),
+  tgcopy: a => { const p = tgPost(a); if (p) copyText(tgShareText(p), "복사했습니다"); },
   sheetclose: () => $("#sheet").classList.remove("on"),
 };
 document.addEventListener("click", e => {
@@ -1172,6 +1235,7 @@ document.addEventListener("change", e => {
 document.addEventListener("input", e => {
   const t = e.target;
   if (t.dataset.scr && t.type === "number") { state.scr[t.dataset.scr] = t.value; renderScreenerResults(); }
+  if (t.id === "tg-q") { state.tgQ = t.value; state.tgN = 30; clearTimeout(window._tgq); window._tgq = setTimeout(() => { render(); const i = $("#tg-q"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 300); }
 });
 
 // 데이터 신선도: 마지막 수집 후 36시간 이상이면 경고

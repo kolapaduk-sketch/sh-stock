@@ -1,0 +1,48 @@
+# SH STOCK — 종목별 대차잔고 (공공데이터포털, 인증키는 GitHub Secrets 의 DATA_GO_KR_KEY)
+# 자료는 기준일 다음 영업일 13시 이후 공개 → 평일 14:20 KST 에 수집 (예비 17:00). live/lend.json 으로 덮어쓴다.
+# 성공·실패 여부와 원인 한 줄(인증키 값은 쓰지 않음)을 live/lend_status.txt 로 남겨 앱 밖에서 확인할 수 있게 한다.
+name: lending
+
+on:
+  schedule:
+    - cron: "20 5 * * 1-5"   # 14:20 KST 평일
+    - cron: "0 8 * * 1-5"    # 17:00 KST 예비
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+    paths: ["tools/fetch_lending.py", ".github/workflows/lending.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lending
+  cancel-in-progress: false
+
+jobs:
+  lend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 대차잔고 수집 → live 브랜치
+        env:
+          PYTHONIOENCODING: utf-8
+          TZ: Asia/Seoul
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+        run: |
+          git config user.name "sh-stock-bot"
+          git config user.email "actions@users.noreply.github.com"
+          if python tools/fetch_lending.py lend.json > log.txt 2>&1; then
+            cat log.txt
+            printf "ok %s\n%s\n" "$(date '+%Y-%m-%d %H:%M')" "$(tail -1 log.txt)" > lend_status.txt
+            bash tools/push_live.sh lend.json lend_status.txt
+          else
+            cat log.txt
+            printf "fail %s\n%s\n" "$(date '+%Y-%m-%d %H:%M')" "$(tail -3 log.txt)" > lend_status.txt
+            bash tools/push_live.sh lend_status.txt
+            exit 1
+          fi

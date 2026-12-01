@@ -1,0 +1,57 @@
+# SH STOCK — 미국 히트맵 (정규장 + 애프터·프리마켓) 15분마다, PC 없이
+# 월 18:00 ~ 토 10:00 KST (미국 프리마켓 시작 ~ 금요일 애프터마켓 끝) 동안 us.json 을 'live' 브랜치에 덮어쓴다.
+# 한 번 시작되면 약 5시간 40분 동안 15분마다 반복하고, 30분마다 걸린 예약이 이어받는다(대기는 최근 1개만 유지).
+name: us-heatmap
+
+on:
+  schedule:
+    - cron: "*/30 9-23 * * 1"     # 월 18:00 KST~
+    - cron: "*/30 * * * 2-5"
+    - cron: "*/30 0-1 * * 6"      # ~토 10:59 KST
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: us-heatmap
+  cancel-in-progress: false
+
+jobs:
+  us:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 15분마다 수집 → live 브랜치에 올리기
+        env:
+          PYTHONIOENCODING: utf-8
+          PYTHONUNBUFFERED: "1"
+          TZ: Asia/Seoul
+        run: |
+          git config user.name "sh-stock-bot"
+          git config user.email "actions@users.noreply.github.com"
+          once=${{ github.event_name == 'workflow_dispatch' }}
+          START=$(date +%s)
+          inwin() {  # UTC 기준: 월 09시 ~ 토 02시
+            d=$(date -u +%u); h=$(date -u +%-H)
+            [ "$d" -ge 2 ] && [ "$d" -le 5 ] && return 0
+            [ "$d" -eq 1 ] && [ "$h" -ge 9 ] && return 0
+            [ "$d" -eq 6 ] && [ "$h" -lt 2 ] && return 0
+            return 1
+          }
+          while true; do
+            T0=$(date +%s)
+            if [ "$once" != "true" ] && ! inwin; then echo "미국 거래 시간 아님 — 종료"; break; fi
+            if python tools/fetch_us_heatmap.py us.json; then
+              bash tools/push_live.sh us.json || echo "push 실패 — 다음 회차에 재시도"
+            else
+              echo "수집 실패 — 다음 회차에 재시도"
+            fi
+            [ "$once" = "true" ] && break
+            if [ $(( $(date +%s) - START )) -gt 20000 ]; then echo "5시간 30분 경과 — 다음 예약 실행에 넘김"; break; fi
+            WAIT=$(( 900 - ($(date +%s) - T0) )); [ "$WAIT" -gt 0 ] && sleep "$WAIT"
+          done

@@ -823,7 +823,7 @@ async function liveTick() {
   document.querySelectorAll(`#v-${state.view} [data-lp], #v-${state.view} [data-lph]`).forEach(e => codes.add(e.dataset.lp || e.dataset.lph));
   if (state.view === "sell" && state.sell) codes.add(state.sell);
   let list = [...codes].filter(c => byCode[c]).slice(0, 100);
-  if (hmOn()) list = [...new Set(list.concat(hmPool().map(s => s.code)))];   // 히트맵: 국내 전 종목
+  if (hmOn() && hmReg() === "KR") list = [...new Set(list.concat(hmPool().map(s => s.code)))];   // 히트맵: 국내 전 종목
   if (list.length) {
     try {
       const d = await (await fetch("api/quotes?codes=" + encodeURIComponent(list.join(",")), { cache: "no-store" })).json();
@@ -934,22 +934,33 @@ function hmColor(chg) {
   const t = Math.min(Math.abs(chg) / HM_RANGE, 1), to = chg > 0 ? [229, 50, 45] : [30, 100, 216];
   return `rgb(${base.map((b, i) => Math.round(b + (to[i] - b) * t)).join(",")})`;
 }
+const hmReg = () => state.hmReg || "KR";
+// 히트맵 색에 쓰는 등락률: 국내는 현재 등락률, 미국은 정규장(전일 종가 대비) 또는 시간외(정규장 종가 대비)
+function hmC(s) {
+  if (s.market !== "US") return s.chg;
+  if ((state.hmSess || "reg") === "ext") return s.usExt ? s.usExt[1] : null;
+  return s.usReg ? s.usReg[1] : s.chg;
+}
+const hmLabel = s => s.market === "US" ? s.code : s.name;
 function hmPool() {
+  if (hmReg() === "US") return STOCKS.filter(s => s.market === "US" && s.mcap > 0).sort((a, b) => b.mcap - a.mcap).slice(0, 500);
   const mk = state.hmMkt || "all";
   return STOCKS.filter(s => s.market === "KR" && s.mcap > 0 && (mk === "all" || s.exch === mk));
 }
 function hmStats(pool) {
-  const up = pool.filter(s => s.chg > 0).length, dn = pool.filter(s => s.chg < 0).length;
-  const capSum = pool.reduce((a, s) => a + s.mcap, 0);
-  const avg = capSum ? pool.reduce((a, s) => a + s.mcap * (s.chg || 0), 0) / capSum : 0;
-  return { up, dn, flat: pool.length - up - dn, avg };
+  const has = pool.filter(s => hmC(s) != null);
+  const up = has.filter(s => hmC(s) > 0).length, dn = has.filter(s => hmC(s) < 0).length;
+  const capSum = has.reduce((a, s) => a + s.mcap, 0);
+  const avg = capSum ? has.reduce((a, s) => a + s.mcap * hmC(s), 0) / capSum : 0;
+  return { up, dn, flat: has.length - up - dn, avg, none: pool.length - has.length };
 }
 function hmSectors(pool) {
   const g = {};
   for (const s of pool) (g[s.sector || "기타"] = g[s.sector || "기타"] || []).push(s);
   return Object.entries(g).map(([name, list]) => {
     const v = list.reduce((a, s) => a + s.mcap, 0);
-    return { name, v, list: list.sort((a, b) => b.mcap - a.mcap), chg: list.reduce((a, s) => a + s.mcap * (s.chg || 0), 0) / v };
+    const has = list.filter(s => hmC(s) != null), hv = has.reduce((a, s) => a + s.mcap, 0);
+    return { name, v, list: list.sort((a, b) => b.mcap - a.mcap), chg: hv ? has.reduce((a, s) => a + s.mcap * hmC(s), 0) / hv : 0 };
   }).sort((a, b) => b.v - a.v);
 }
 const hmWhen = () => LIVE ? (liveTime ? `● 실시간 ${liveTime} · 15초마다 자동 갱신` : "실시간 시세 불러오는 중…")
@@ -974,12 +985,42 @@ async function hmRemote(force) {
     if (hmOn()) updateHeatmap();
   } catch {}
 }
-setInterval(() => { if (hmOn()) hmRemote(); }, 30000);
+setInterval(() => { if (hmOn()) hmReg() === "US" ? usRemote() : hmRemote(); }, 30000);
+
+// 미국: 클라우드가 15분마다 올리는 live/us.json (정규장 + 애프터·프리마켓)
+const US_REMOTE = "https://raw.githubusercontent.com/kolapaduk-sketch/sh-stock/live/us.json";
+let US = null, usTry = 0;
+async function usRemote(force) {
+  if (document.hidden || (!force && Date.now() - usTry < 110000)) return;
+  usTry = Date.now();
+  try {
+    const d = await (await fetch(US_REMOTE + "?t=" + Math.floor(Date.now() / 60000), { cache: "no-store" })).json();
+    if (US && US.fetched === d.fetched) return;
+    US = d;
+    for (const [c, q] of Object.entries(d.quotes || {})) {
+      const s = byCode[c];
+      if (!s) continue;
+      s.usReg = q[0] != null ? [q[0], q[1]] : null;
+      s.usExt = q[2] != null ? [q[2], q[3], q[4]] : null;
+    }
+    if (hmOn() && hmReg() === "US") updateHeatmap();
+  } catch {}
+}
+const US_STATE = { REGULAR: "● 정규장 거래 중", PRE: "● 프리마켓 거래 중", POST: "● 애프터마켓 거래 중", POSTPOST: "애프터마켓 종료", PREPRE: "장 마감", CLOSED: "휴장" };
+function usWhen() {
+  if (!US) return "미국 시세 불러오는 중…";
+  const st = US_STATE[US.state] || "";
+  if ((state.hmSess || "reg") === "ext")
+    return US.extAt ? `시간외(애프터·프리마켓) ${US.extAt.slice(5)} KST 기준 · 정규장 종가 대비 · ${st} · 15분마다 갱신` : "아직 시간외 거래 시세가 없습니다";
+  return `정규장 ${US.state === "REGULAR" ? "현재가" : "종가"} ${US.regAt.slice(5)} KST 기준 · 전일 종가 대비 · ${st} · 15분마다 갱신`;
+}
 function viewHeatmap() {
-  const mk = state.hmMkt || "all", pool = hmPool();
-  return `<div class="sec-title">국내 증시 히트맵</div>
-  <div class="sec-sub" id="hm-when">${hmWhen()}</div>
-  ${seg([["all", "전체"], ["KOSPI", "코스피"], ["KOSDAQ", "코스닥"]], mk, "hmmkt")}
+  const reg = hmReg(), mk = state.hmMkt || "all", pool = hmPool();
+  if (reg === "US" && !US) usRemote(true);
+  return `<div style="margin-bottom:10px">${seg([["KR", "국내"], ["US", "미국"]], reg, "hmreg")}</div>
+  <div class="sec-title">${reg === "US" ? "미국 증시 히트맵" : "국내 증시 히트맵"}</div>
+  <div class="sec-sub" id="hm-when">${reg === "US" ? usWhen() : hmWhen()}</div>
+  ${reg === "US" ? seg([["reg", "정규장"], ["ext", "시간외 (애프터·프리마켓)"]], state.hmSess || "reg", "hmsess") : seg([["all", "전체"], ["KOSPI", "코스피"], ["KOSDAQ", "코스닥"]], mk, "hmmkt")}
   <div class="hm-sum" id="hm-sum">${hmSumHtml(hmStats(pool))}</div>
   <div class="hm-box" id="hm"></div>
   <div class="hm-legend"><span>-${HM_RANGE}%</span><i style="background:linear-gradient(90deg,${hmColor(-HM_RANGE)},${hmColor(0)},${hmColor(HM_RANGE)})"></i><span>+${HM_RANGE}%</span></div>
@@ -987,10 +1028,12 @@ function viewHeatmap() {
     <div class="card-h"><div class="card-t">업종별 등락</div><div class="card-s">시가총액 가중 평균</div></div>
     <div id="hm-sec">${hmSecHtml(pool)}</div>
   </div>
-  <p class="note" style="padding:0 4px">사각형 크기는 시가총액, 색은 당일 등락률입니다(빨강 상승 · 파랑 하락). SH STOCK 분석 대상 국내 ${pool.length}종목(시가총액 1,000억 원 이상) 기준이라 시장 전체 지수와 다를 수 있습니다. 칸을 누르면 종목 분석으로 이동합니다.</p>
+  <p class="note" style="padding:0 4px">${reg === "US"
+    ? `사각형 크기는 시가총액, 색은 등락률입니다(빨강 상승 · 파랑 하락 · 회색은 해당 시간대 거래 없음). 미국 시가총액 상위 ${pool.length}종목 기준(S&P 500과 구성이 조금 다름), 출처 Yahoo Finance. 시간외는 정규장 종가 대비 등락이며 국내 증권사 주간거래(데이마켓) 가격과는 다를 수 있습니다(데이마켓 시세는 무료 공개 출처가 없어 제외). 칸을 누르면 종목 분석으로 이동합니다.`
+    : `사각형 크기는 시가총액, 색은 당일 등락률입니다(빨강 상승 · 파랑 하락). SH STOCK 분석 대상 국내 ${pool.length}종목(시가총액 1,000억 원 이상) 기준이라 시장 전체 지수와 다를 수 있습니다. 칸을 누르면 종목 분석으로 이동합니다.`}</p>
   ${disclaimer}`;
 }
-const hmSumHtml = st => `<div><span>시총가중 평균</span><b class="num ${ud(st.avg)}">${pc(st.avg, 2)}</b></div>
+const hmSumHtml = st => `<div><span>시총가중 평균${st.none ? ` <small>(시세 없음 ${st.none})</small>` : ""}</span><b class="num ${ud(st.avg)}">${pc(st.avg, 2)}</b></div>
   <div><span>상승</span><b class="num up">${st.up}</b></div><div><span>보합</span><b class="num">${st.flat}</b></div><div><span>하락</span><b class="num down">${st.dn}</b></div>`;
 function hmSecHtml(pool) {
   const secs = hmSectors(pool), mx = Math.max(...secs.map(g => Math.abs(g.chg)), 0.5);
@@ -1007,8 +1050,8 @@ function drawHeatmap() {
     html += `<div class="hm-sec" style="left:${g.x}px;top:${g.y}px;width:${g.w}px;height:${g.h}px">${head ? `<em>${esc(g.name)}</em>` : ""}</div>`;
     for (const t of squarify(g.list.map(s => ({ v: s.mcap, s })), g.x + 1, g.y + 1 + head, g.w - 2, g.h - 2 - head)) {
       // 글자 크기: 칸 면적과 이름 길이에 맞춤, 8px 미만이면 이름 생략(누르거나 마우스를 올리면 확인)
-      const s = t.s, fs = Math.min(16, Math.sqrt(t.w * t.h) / 4.3, (t.w - 4) / Math.min(s.name.length * 0.95, 4), t.h / 2.4), big = fs >= 8;
-      html += `<div class="hm-t" data-act="buy" data-arg="${s.code}" data-hm="${s.code}" title="${esc(s.name)} ${pc(s.chg, 2)}" style="left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px;background:${hmColor(s.chg)};font-size:${fs.toFixed(1)}px">${big ? `<b>${esc(s.name)}</b>${t.h >= fs * 2.6 ? `<span>${pc(s.chg, 2)}</span>` : ""}` : ""}</div>`;
+      const s = t.s, lb = hmLabel(s), c = hmC(s), fs = Math.min(16, Math.sqrt(t.w * t.h) / 4.3, (t.w - 4) / Math.min(lb.length * (s.market === "US" ? 0.7 : 0.95), 4), t.h / 2.4), big = fs >= 8;
+      html += `<div class="hm-t" data-act="buy" data-arg="${s.code}" data-hm="${s.code}" title="${esc(hmTip(s))}" style="left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px;background:${hmColor(c)};font-size:${fs.toFixed(1)}px">${big ? `<b>${esc(lb)}</b>${t.h >= fs * 2.6 ? `<span>${c == null ? "–" : pc(c, 2)}</span>` : ""}` : ""}</div>`;
     }
   }
   box.innerHTML = html;
@@ -1018,15 +1061,20 @@ function updateHeatmap() {
   const box = document.getElementById("hm");
   if (!box) return;
   box.querySelectorAll("[data-hm]").forEach(e => {
-    const s = byCode[e.dataset.hm];
-    e.style.background = hmColor(s.chg);
-    e.title = `${s.name} ${pc(s.chg, 2)}`;
-    const sp = e.querySelector("span"); if (sp) sp.textContent = pc(s.chg, 2);
+    const s = byCode[e.dataset.hm], c = hmC(s);
+    e.style.background = hmColor(c);
+    e.title = hmTip(s);
+    const sp = e.querySelector("span"); if (sp) sp.textContent = c == null ? "–" : pc(c, 2);
   });
   const pool = hmPool();
   $("#hm-sum").innerHTML = hmSumHtml(hmStats(pool));
   $("#hm-sec").innerHTML = hmSecHtml(pool);
-  $("#hm-when").textContent = hmWhen();
+  $("#hm-when").textContent = hmReg() === "US" ? usWhen() : hmWhen();
+}
+function hmTip(s) {
+  if (s.market !== "US") return `${s.name} ${pc(s.chg, 2)}`;
+  const r = s.usReg, x = s.usExt;
+  return `${s.code} ${s.name} · 정규장 ${r ? `$${r[0]} (${pc(r[1], 2)})` : "-"} · ${x ? `${x[2] === "pre" ? "프리마켓" : "애프터마켓"} $${x[0]} (${pc(x[1], 2)})` : "시간외 거래 없음"}`;
 }
 const hmOn = () => state.view === "flow" && (state.flowTab || "map") === "map";
 let hmW = 0;
@@ -1167,7 +1215,7 @@ function render() {
   $("#v-" + state.view).innerHTML = VIEWS[state.view]();
   for (const id of Object.keys(PICKERS)) bindSearch(id, PICKERS[id]);
   if (state.view === "screen") renderScreenerResults();
-  if (hmOn()) { drawHeatmap(); hmW = ($("#hm") || {}).clientWidth || 0; hmRemote(); }
+  if (hmOn()) { drawHeatmap(); hmW = ($("#hm") || {}).clientWidth || 0; hmReg() === "US" ? usRemote() : hmRemote(); }
   ensureDetails();
   if (LIVE) { applyLive(); clearTimeout(window._liveSoon); window._liveSoon = setTimeout(liveTick, 300); }
   const tray = $("#tray");
@@ -1196,6 +1244,8 @@ const ACTIONS = {
   flowmkt: a => { state.flowMkt = a; render(); },
   flowtab: a => { state.flowTab = a; render(); },
   hmmkt: a => { state.hmMkt = a; render(); },
+  hmreg: a => { state.hmReg = a; render(); },
+  hmsess: a => { state.hmSess = a; render(); },
   fside: a => { state.fSide = a; render(); },
   oside: a => { state.oSide = a; render(); },
   briefmkt: a => { state.briefMkt = a; render(); },

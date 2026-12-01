@@ -1078,7 +1078,7 @@ function hmTip(s) {
 }
 const hmOn = () => state.view === "flow" && (state.flowTab || "map") === "map";
 let hmW = 0;
-window.addEventListener("resize", () => { if (fgOn()) drawFg(); });
+window.addEventListener("resize", () => { if (fgOn()) drawFg(); if (crOn()) drawCredit(); });
 window.addEventListener("resize", () => { const b = document.getElementById("hm"); if (hmOn() && b && b.clientWidth !== hmW) { hmW = b.clientWidth; drawHeatmap(); } });
 
 /* ── 오늘의 수급 (국내) ── */
@@ -1106,8 +1106,135 @@ function invBars(f) {
 }
 function viewMarket() {
   const tab = state.flowTab || "map";
-  return `<div style="margin-bottom:12px">${seg([["map", "히트맵"], ["tg", "시황"], ["fg", "심리"], ["flow", "수급"]], tab, "flowtab", "seg-navy")}</div>`
-    + (tab === "map" ? viewHeatmap() : tab === "tg" ? viewTg() : tab === "fg" ? viewFg() : viewFlow());
+  return `<div style="margin-bottom:12px">${seg([["map", "히트맵"], ["tg", "시황"], ["fg", "심리"], ["cr", "신용"], ["flow", "수급"]], tab, "flowtab", "seg-navy")}</div>`
+    + (tab === "map" ? viewHeatmap() : tab === "tg" ? viewTg() : tab === "fg" ? viewFg() : tab === "cr" ? viewCredit() : viewFlow());
+}
+
+/* ── 신용·증시자금 (금융투자협회, 클라우드가 하루 2번 live/credit.json 갱신) ── */
+const CR_URL = "https://raw.githubusercontent.com/kolapaduk-sketch/sh-stock/live/credit.json";
+let CR = null, crTry = 0, crErr = false;
+const crOn = () => state.view === "flow" && state.flowTab === "cr";
+async function crLoad(force) {
+  if (document.hidden || (!force && Date.now() - crTry < 600000)) return;
+  crTry = Date.now();
+  try {
+    const d = await (await fetch(CR_URL + "?t=" + Math.floor(Date.now() / 600000), { cache: "no-store" })).json();
+    crErr = false;
+    if (CR && CR.fetched === d.fetched) return;
+    CR = d;
+  } catch { crErr = !CR; }
+  if (crOn()) render();
+}
+setInterval(() => { if (crOn()) crLoad(); }, 60000);
+const CR_C = ["#2F6FDB", "#E0661A"];   // 코스피 · 코스닥 (색약 검사 통과)
+const 조 = v => v == null ? "-" : (v / 1e6).toFixed(2) + "조";
+const 억 = v => v == null ? "-" : Math.round(v / 100).toLocaleString("ko-KR") + "억";
+const crCol = k => CR.cols.indexOf(k);
+function crChg(k, n) {
+  const r = CR.rows, i = crCol(k), a = r[r.length - 1][i], b = r.length > n ? r[r.length - 1 - n][i] : null;
+  return a != null && b ? (a / b - 1) * 100 : null;
+}
+// 신용·대주 잔고 증가 = 파랑(하락 압력), 감소 = 빨강(상승 여건). 예탁금은 반대(늘면 매수 대기 자금 증가)
+const crCls = v => v == null || Math.abs(v) < 0.005 ? "flat" : v > 0 ? "down" : "up";
+function viewCredit() {
+  if (!CR) {
+    crLoad(true);
+    return `<div class="sec-title">신용·증시자금</div><div class="empty"><b>${crErr ? "자료를 불러오지 못했습니다" : "불러오는 중…"}</b><p>${crErr ? "인터넷 연결을 확인한 뒤 새로고침 버튼을 눌러 주세요." : ""}</p></div>`;
+  }
+  const L = CR.rows[CR.rows.length - 1], g = k => L[crCol(k)];
+  const lev = g("credit") / g("deposit") * 100;
+  const levs = CR.rows.map(r => r[crCol("credit")] / r[crCol("deposit")] * 100), levRank = Math.round(100 * levs.filter(v => v < lev).length / levs.length);
+  const tile = (t, v, k) => `<div><span>${t}</span><b class="num">${v}</b>${k ? `<small class="num ${crCls(crChg(k, 1))}">${crChg(k, 1) == null ? "" : `전일 ${pc(crChg(k, 1), 2)}`}</small>` : ""}</div>`;
+  const rows = [["신용융자 합계", "credit"], ["  코스피", "creditKospi"], ["  코스닥", "creditKosdaq"], ["신용대주", "short"], ["투자자예탁금", "deposit"]];
+  return `<div class="sec-title">신용·증시자금</div>
+  <div class="sec-sub">금융투자협회 · ${L[0]} 기준(다음 영업일 공개) · 매일 자동 갱신</div>
+  <div class="card cr-read">
+    <b>읽는 법</b> 신용융자는 개인이 증권사 돈을 빌려 산 주식입니다. <span class="down">늘면</span> 빚투 과열·주가 하락 시 반대매매 매물 위험, <span class="up">줄면</span> 매물 부담이 줄어듭니다. 예탁금은 주식을 사려고 맡겨 둔 대기 자금입니다. 일반적인 해석이며 확정 신호가 아닙니다.
+  </div>
+  <div class="cr-tiles">
+    ${tile("신용융자 잔고", 조(g("credit")), "credit")}
+    ${tile("투자자예탁금", 조(g("deposit")), "deposit")}
+    <div><span>신용 ÷ 예탁금</span><b class="num">${lev.toFixed(1)}%</b><small>최근 1년 중 ${levRank}% 위치</small></div>
+    <div><span>반대매매</span><b class="num">${억(g("forced"))}</b><small>미수금 대비 ${g("forcedPct")}%</small></div>
+  </div>
+  <div class="card">
+    <div class="card-h"><div class="card-t">잔고 변화율</div><div class="card-s">파랑 = 하락 쪽 · 빨강 = 상승 쪽 신호</div></div>
+    <table class="cr-tbl"><tr><th></th><th>잔고</th><th>1일</th><th>5일</th><th>20일</th><th>60일</th></tr>
+    ${rows.map(([t, k]) => `<tr><td>${t.trim() === t ? t : `<span class="sub">${t.trim()}</span>`}</td><td class="num">${k === "short" ? 억(g(k)) : 조(g(k))}</td>${[1, 5, 20, 60].map(n => { const v = crChg(k, n); return `<td class="num ${crCls(k === "deposit" && v != null ? -v : v)}">${v == null ? "-" : pc(v, 1)}</td>`; }).join("")}</tr>`).join("")}
+    </table>
+  </div>
+  <div class="card">
+    <div class="card-h"><div class="card-t">신용융자 잔고 추이</div><div class="card-s">최근 1년 · 조원</div></div>
+    <div class="cr-leg"><span><i style="background:${CR_C[0]}"></i>코스피</span><span><i style="background:${CR_C[1]}"></i>코스닥</span></div>
+    <div class="fg-chart" id="cr-line"></div>
+  </div>
+  <div class="card">
+    <div class="card-h"><div class="card-t">반대매매 금액</div><div class="card-s">최근 60영업일 · 억원</div></div>
+    <div class="fg-chart" id="cr-bar"></div>
+    <p class="note">증권사가 담보 부족·미수금 미납 계좌의 주식을 강제로 파는 금액입니다. 급증하면 투매 신호로 봅니다.</p>
+  </div>
+  <div class="card cr-soon">
+    <div class="card-t">종목별 대차·공매도 잔고</div>
+    <p>준비 중 — 공공데이터포털 '금융위원회_주식대차거래정보' 인증키를 받으면 종목별 대차잔고 증가·감소 순위를 추가합니다. (공매도 종목별 잔고는 한국거래소 로그인이 필요해 제외)</p>
+  </div>
+  <p class="note" style="padding:0 4px">출처: 금융투자협회 종합통계(freesis.kofia.or.kr). 신용융자는 유가증권·코스닥 시장 전체 합계이며 종목별 수치가 아닙니다.</p>
+  ${disclaimer}`;
+}
+// 공통 선 그래프: series [{name,color,i}] 는 CR.rows 의 열 번호, 마우스·터치로 날짜별 값
+function drawCredit() {
+  if (!CR) return;
+  const rows = CR.rows;
+  // 1) 신용융자 코스피·코스닥 선
+  (() => {
+    const box = document.getElementById("cr-line"); if (!box) return;
+    const ser = [{ name: "코스피", c: CR_C[0], i: crCol("creditKospi") }, { name: "코스닥", c: CR_C[1], i: crCol("creditKosdaq") }];
+    const W = box.clientWidth, H = 190, L = 34, R = 8, T = 10, B = 22;
+    const all = rows.flatMap(r => ser.map(s => r[s.i] / 1e6)), mx = Math.ceil(Math.max(...all) / 5) * 5 || 5;
+    const x = i => L + (W - L - R) * i / (rows.length - 1), y = v => T + (H - T - B) * (1 - v / mx);
+    const ticks = [0, mx / 2, mx].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 5}" y="${y(v) + 3.5}" text-anchor="end">${v}조</text>`).join("");
+    const months = [];
+    rows.forEach((r, i) => { if (i && r[0].slice(5, 7) !== rows[i - 1][0].slice(5, 7) && +r[0].slice(5, 7) % 3 === 1) months.push(`<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${r[0].slice(2, 4)}.${r[0].slice(5, 7)}</text>`); });
+    const paths = ser.map(s => `<path d="${rows.map((r, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(r[s.i] / 1e6).toFixed(1)}`).join("")}" fill="none" stroke="${s.c}" stroke-width="2" stroke-linejoin="round"/>`).join("");
+    box.innerHTML = `<svg width="${W}" height="${H}" class="fg-svg">${ticks}${months.join("")}${paths}
+      <g id="cr-hov" style="display:none"><line y1="${T}" y2="${H - B}" stroke="var(--t3)" stroke-dasharray="3 3"/>${ser.map(s => `<circle r="4" fill="${s.c}" stroke="var(--card)" stroke-width="2"/>`).join("")}</g>
+      <rect x="${L}" y="0" width="${W - L - R}" height="${H}" fill="transparent" class="hit"/></svg><div class="fg-tip"></div>`;
+    hover(box, rows.length, i => {
+      const g = box.querySelector("#cr-hov"); g.style.display = "";
+      g.querySelectorAll("line").forEach(l => { l.setAttribute("x1", x(i)); l.setAttribute("x2", x(i)); });
+      g.querySelectorAll("circle").forEach((c, k) => { c.setAttribute("cx", x(i)); c.setAttribute("cy", y(rows[i][ser[k].i] / 1e6)); });
+      return [x(i), `${rows[i][0]}<br>${ser.map(s => `${s.name} <b>${조(rows[i][s.i])}</b>`).join("<br>")}`];
+    }, () => { box.querySelector("#cr-hov").style.display = "none"; }, W);
+  })();
+  // 2) 반대매매 막대 (최근 60영업일)
+  (() => {
+    const box = document.getElementById("cr-bar"); if (!box) return;
+    const rs = rows.slice(-60), fi = crCol("forced"), pi = crCol("forcedPct");
+    const W = box.clientWidth, H = 150, L = 34, R = 8, T = 10, B = 22, mx = Math.max(...rs.map(r => r[fi] / 100), 1);
+    const bw = (W - L - R) / rs.length, y = v => T + (H - T - B) * (1 - v / mx);
+    const nice = Math.ceil(mx / 50) * 50;
+    const ticks = [0, Math.round(nice / 2), nice].filter(v => v <= mx * 1.05 || v === 0).map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 5}" y="${y(v) + 3.5}" text-anchor="end">${v}</text>`).join("");
+    const bars = rs.map((r, i) => { const v = r[fi] / 100, h = Math.max(y(0) - y(v), 1); return `<rect x="${(L + i * bw + 1).toFixed(1)}" y="${(y(0) - h).toFixed(1)}" width="${Math.max(bw - 2, 1).toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(2, bw / 4)}" fill="var(--navy)" class="b"/>`; }).join("");
+    const lab = [0, Math.floor(rs.length / 2), rs.length - 1].map(i => `<text x="${L + (i + 0.5) * bw}" y="${H - 6}" text-anchor="middle">${rs[i][0].slice(5).replace("-", "/")}</text>`).join("");
+    box.innerHTML = `<svg width="${W}" height="${H}" class="fg-svg">${ticks}${bars}${lab}<rect x="${L}" y="0" width="${W - L - R}" height="${H}" fill="transparent" class="hit"/></svg><div class="fg-tip"></div>`;
+    const bs = box.querySelectorAll(".b");
+    hover(box, rs.length, i => {
+      bs.forEach((b, k) => b.setAttribute("opacity", k === i ? 1 : .45));
+      return [L + (i + 0.5) * bw, `${rs[i][0]}<br>반대매매 <b>${억(rs[i][fi])}</b><br>미수금 대비 ${rs[i][pi]}%`];
+    }, () => bs.forEach(b => b.removeAttribute("opacity")), W, true);
+  })();
+}
+// 차트 공통 hover: 포인터 위치 → 인덱스 → (x, 툴팁 html)
+function hover(box, n, on, off, W, bars) {
+  const hit = box.querySelector(".hit"), tip = box.querySelector(".fg-tip");
+  const move = e => {
+    const r = hit.getBoundingClientRect(), cx = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+    const i = Math.max(0, Math.min(n - 1, bars ? Math.floor(cx / r.width * n) : Math.round(cx / r.width * (n - 1))));
+    const [px, html] = on(i);
+    tip.style.display = "block"; tip.innerHTML = html; tip.style.left = Math.min(Math.max(px - 60, 0), W - 124) + "px";
+  };
+  const out = () => { tip.style.display = "none"; off(); };
+  hit.addEventListener("mousemove", move); hit.addEventListener("touchmove", move, { passive: true }); hit.addEventListener("touchstart", move, { passive: true });
+  hit.addEventListener("mouseleave", out); hit.addEventListener("touchend", out);
 }
 
 /* ── 공포·탐욕 지수 (클라우드가 하루 2번 live/fg.json 갱신) ── */
@@ -1303,6 +1430,7 @@ function render() {
   for (const id of Object.keys(PICKERS)) bindSearch(id, PICKERS[id]);
   if (state.view === "screen") renderScreenerResults();
   if (fgOn()) drawFg();
+  if (crOn()) drawCredit();
   if (hmOn()) { drawHeatmap(); hmW = ($("#hm") || {}).clientWidth || 0; hmReg() === "US" ? usRemote() : hmRemote(); }
   ensureDetails();
   if (LIVE) { applyLive(); clearTimeout(window._liveSoon); window._liveSoon = setTimeout(liveTick, 300); }

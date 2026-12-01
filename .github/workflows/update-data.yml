@@ -57,6 +57,17 @@ jobs:
           PYTHONIOENCODING: utf-8
           TZ: Asia/Seoul
         run: python tools/verify_data.py
+      - name: 신용·증시자금 (금융투자협회) → live 브랜치
+        if: steps.fresh.outputs.skip != 'true'
+        continue-on-error: true
+        env:
+          PYTHONIOENCODING: utf-8
+          TZ: Asia/Seoul
+        run: |
+          git config user.name "sh-stock-bot"
+          git config user.email "actions@users.noreply.github.com"
+          python tools/fetch_credit.py credit.json && bash tools/push_live.sh credit.json
+          rm -f credit.json
       - name: 공포·탐욕 지수 (한국 자체 산출 + 미국 CNN) → live 브랜치
         if: steps.fresh.outputs.skip != 'true'
         continue-on-error: true   # 실패해도 데이터 배포는 계속

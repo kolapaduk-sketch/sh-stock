@@ -556,3 +556,22 @@ a.news:hover b{color:var(--brand)}
 .fg-bar{height:6px;background:var(--line-2);border-radius:3px;overflow:hidden}
 .fg-bar i{display:block;height:100%;border-radius:3px}
 .fg-comp small{display:block;font-size:11px;color:var(--t3);margin-top:5px}
+
+/* 신용·증시자금 */
+.cr-read{font-size:12.5px;line-height:1.6;color:var(--t2);background:var(--brand-soft);box-shadow:none}
+.cr-read b{color:var(--t1);margin-right:4px}
+.cr-tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.cr-tiles>div{background:var(--card);border-radius:12px;box-shadow:var(--shadow);padding:12px 14px}
+.cr-tiles span{display:block;font-size:11.5px;color:var(--t3)}
+.cr-tiles b{display:block;font-size:19px;margin:3px 0 2px}
+.cr-tiles small{font-size:11px;color:var(--t3)}
+.cr-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.cr-tbl th{font-weight:600;color:var(--t3);font-size:11px;text-align:right;padding:0 0 6px}
+.cr-tbl td{text-align:right;padding:7px 0;border-top:1px solid var(--line-2)}
+.cr-tbl td:first-child,.cr-tbl th:first-child{text-align:left}
+.cr-tbl .sub{padding-left:10px;color:var(--t2)}
+.cr-leg{display:flex;gap:14px;font-size:12px;color:var(--t2);margin:-4px 0 6px}
+.cr-leg i{display:inline-block;width:12px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.cr-soon{box-shadow:none;border:1px dashed var(--line)}
+.cr-soon p{font-size:12px;color:var(--t3);line-height:1.55;margin-top:6px}
+.fg-tip{width:124px}

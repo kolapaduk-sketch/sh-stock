@@ -74,9 +74,12 @@ async function eventually(probe, description, timeout = 9000) {
 
 async function launchBrowser() {
   const root = await mkdtemp(path.join(os.tmpdir(), 'sh-stock-chrome-'));
-  const browser = spawn(chrome, ['--headless', '--disable-gpu', '--disable-background-networking',
-    '--disable-component-update', '--no-first-run', '--host-resolver-rules=MAP cdn.jsdelivr.net ~NOTFOUND,MAP raw.githubusercontent.com ~NOTFOUND',
-    '--remote-debugging-port=0', `--user-data-dir=${root}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+  const args = ['--headless', '--disable-gpu', '--disable-background-networking',
+    '--disable-component-update', '--no-first-run', '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+    '--remote-debugging-port=0', `--user-data-dir=${root}`];
+  // The hosted Linux runner already isolates the job and disables Chrome's user namespace.
+  if (process.platform === 'linux' && process.env.RUNNER_ENVIRONMENT === 'github-hosted') args.push('--no-sandbox');
+  const browser = spawn(chrome, [...args, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
   let diagnostics = '';
   browser.stderr.on('data', bytes => { diagnostics += bytes.toString(); });
   const closed = once(browser, 'exit');

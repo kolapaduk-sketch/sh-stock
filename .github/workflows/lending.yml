@@ -39,6 +39,11 @@ jobs:
           echo "키 위치 확인(값은 출력하지 않음): secret=$KEY_IN_SECRET variable=$KEY_IN_VAR"
           git config user.name "sh-stock-bot"
           git config user.email "actions@users.noreply.github.com"
+          if [ -z "$DATA_GO_KR_KEY" ]; then   # 키가 아직 없으면 실패 메일 없이 건너뜀
+            printf "nokey %s\nsecret=%s variable=%s\n" "$(date '+%Y-%m-%d %H:%M')" "$KEY_IN_SECRET" "$KEY_IN_VAR" > lend_status.txt
+            bash tools/push_live.sh lend_status.txt
+            exit 0
+          fi
           if python tools/fetch_lending.py lend.json > log.txt 2>&1; then
             cat log.txt
             printf "ok %s\n%s\n" "$(date '+%Y-%m-%d %H:%M')" "$(tail -1 log.txt)" > lend_status.txt

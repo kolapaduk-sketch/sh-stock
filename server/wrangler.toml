@@ -1,0 +1,21 @@
+name = "sh-stock-quotes"
+main = "index.mjs"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["enable_request_signal"]
+workers_dev = true
+preview_urls = false
+keep_vars = true
+
+[vars]
+LIVE_ALLOWED_ORIGINS = "https://kolapaduk-sketch.github.io"
+QUOTE_REFRESH_MS = "10000"
+QUOTE_SYMBOLS_PER_MINUTE = "360"
+INTRADAY_REQUESTS_PER_MINUTE = "20"
+
+[[durable_objects.bindings]]
+name = "QUOTE_RELAY"
+class_name = "MarketQuotes"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MarketQuotes"]

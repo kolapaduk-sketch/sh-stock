@@ -188,13 +188,13 @@ const PICKERS = {
   "q-cmp": c => addCompare(c),
 };
 
-const disclaimer = `<div class="disc"><b>투자 유의사항</b> · 본 화면의 점수·추천·뉴스 요약은 공개 데이터(Yahoo Finance·네이버 증권, ${DATA_ASOF} 수집)에 룰 기반 지표를 적용한 참고 정보이며 투자 권유가 아닙니다. 데이터는 실시간이 아니고 오류가 있을 수 있습니다. 투자 판단과 결과의 책임은 투자자 본인에게 있습니다.</div>`;
+const disclaimer = `<div class="disc"><b>투자 유의사항</b> · 본 화면의 점수·추천·뉴스 요약은 공개 데이터(Yahoo Finance·네이버 증권, ${DATA_ASOF} 수집)에 룰 기반 지표를 적용한 참고 정보이며 투자 권유가 아닙니다. 시세 시각과 갱신 방식은 화면에 표시되며 데이터에 오류가 있을 수 있습니다. 투자 판단과 결과의 책임은 투자자 본인에게 있습니다.</div>`;
 
 function stockRow(s, i) {
   return `<div class="row" data-act="buy" data-arg="${s.code}">
     ${i != null ? `<div class="rank">${i + 1}</div>` : ""}
     <div class="row-main"><b>${s.name}</b><span>${s.market === "US" ? "미국" : "국내"} · ${s.sector} · 시총 ${cap(s.mcap)} · PER ${perTxt(s)}</span></div>
-    <div class="row-r"><b class="num" data-lp="${s.code}">${money(s, s.price)}</b><span class="num ${ud(s.chg)}" data-lc="${s.code}">${pc(s.chg)}</span></div>
+    <div class="row-r"><b class="num" data-lp="${s.code}">${money(s, s.price)}</b><span class="num ${ud(s.chg)}" data-lc="${s.code}">${pc(s.chg)}</span>${PUBLIC_LIVE ? `<div data-lmeta="${s.code}"></div>` : ""}</div>
     ${Engine.isThin(s) ? `<div class="sbadge thin" title="데이터 부족">부족</div>` : sbadge(Engine.score(s).total)}</div>`;
 }
 
@@ -210,9 +210,17 @@ function verifyCard() {
 }
 
 /* ── 지수 표시 (헤더 티커 · 브리핑 박스 공용) ── */
-const idxCell = m => `<span>${m.name === "USD/KRW" ? "원/달러" : m.name}</span><b class="num">${m.value.toLocaleString("ko-KR", { maximumFractionDigits: m.name === "USD/KRW" ? 1 : 2 })}</b><em class="num ${ud(m.chg)}">${pc(m.chg, 2)}</em>`;
+const idxCell = m => {
+  const q = PUBLIC_LIVE?.quote(PUBLIC_INDICES[m.name]);
+  const value = q?.price ?? m.value, chg = q ? q.chg : m.chg;
+  return `<span>${m.name === "USD/KRW" ? "원/달러" : m.name}</span><b class="num">${value.toLocaleString("ko-KR", { maximumFractionDigits: m.name === "USD/KRW" ? 1 : 2 })}</b><em class="num ${ud(chg)}">${pc(chg, 2)}</em>${PUBLIC_LIVE ? quoteMeta(q, "quote-meta", m.fallbackAt) : ""}`;
+};
 function renderTicker() {
-  $("#ticker").innerHTML = MARKET.map(m => `<div class="tk"><b>${m.name}</b><span class="v num">${m.value.toLocaleString("ko-KR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span><span class="c num ${ud(m.chg)}">${pc(m.chg, 2)}</span></div>`).join("");
+  $("#ticker").innerHTML = MARKET.map(m => {
+    const q = PUBLIC_LIVE?.quote(PUBLIC_INDICES[m.name]);
+    const value = q?.price ?? m.value, chg = q ? q.chg : m.chg;
+    return `<div class="tk"><b>${m.name}</b><span class="v num">${value.toLocaleString("ko-KR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span><span class="c num ${ud(chg)}">${pc(chg, 2)}</span>${PUBLIC_LIVE ? quoteMeta(q, "quote-meta", m.fallbackAt) : ""}</div>`;
+  }).join("");
   document.querySelectorAll("[data-idx]").forEach(e => { const m = MARKET.find(x => x.name === e.dataset.idx); if (m) e.innerHTML = idxCell(m); });
 }
 
@@ -272,10 +280,13 @@ function viewHome() {
 
 /* ── 매수 분석 ── */
 function headPrice(s) {
-  const prev = s.price / (1 + s.chg / 100);
-  const live = LIVE && s.liveAt ? `<span class="live-tag ${s.liveStatus === "OPEN" ? "on" : ""}">${s.liveStatus === "OPEN" ? "실시간" : "장 마감"} ${s.liveAt.slice(11, 16)}</span>` : "";
-  return `<div class="price num ${ud(s.chg)}">${s.cur === "USD" ? "$" + s.price.toLocaleString("en-US", { minimumFractionDigits: 2 }) : won(s.price) + "<small>원</small>"}${live}</div>
-    <div class="pchg num ${ud(s.chg)}">${arrow(s.chg)} ${s.cur === "USD" ? "$" + Math.abs(s.price - prev).toFixed(2) : won(Math.abs(s.price - prev))} (${pc(s.chg, 2)}) <span class="flat" style="font-weight:500">${krwHint(s)}</span></div>`;
+  const q = publicStockQuote(s);
+  const price = q?.price ?? s.price, chg = q ? q.chg : s.chg;
+  const diff = q?.diff ?? (chg != null && chg > -100 ? price - price / (1 + chg / 100) : null);
+  const change = diff == null ? "–" : s.cur === "USD" ? "$" + Math.abs(diff).toFixed(2) : won(Math.abs(diff));
+  const live = PUBLIC_LIVE ? quoteMeta(q, "live-tag", s.fallbackAt) : LIVE && s.liveAt ? `<span class="live-tag ${s.liveStatus === "OPEN" ? "on" : ""}">${s.liveStatus === "OPEN" ? "실시간" : "장 마감"} ${s.liveAt.slice(11, 16)}</span>` : "";
+  return `<div class="price num ${ud(chg)}">${s.cur === "USD" ? "$" + price.toLocaleString("en-US", { minimumFractionDigits: 2 }) : won(price) + "<small>원</small>"}${live}</div>
+    <div class="pchg num ${ud(chg)}">${arrow(chg)} ${change} (${pc(chg, 2)}) <span class="flat" style="font-weight:500">${krwHint({ ...s, price })}</span></div>`;
 }
 
 /* ── 오늘 분봉 차트 (실시간 서버 사용 시) ── */
@@ -284,27 +295,30 @@ function loadIntraday(code, force) {
   const it = INTRA[code];
   if (it && (it.loading || (!force && Date.now() - it.at < 60000))) return;
   INTRA[code] = { ...(it || {}), loading: true };
-  fetch("api/intraday?code=" + encodeURIComponent(code), { cache: "no-store" }).then(r => r.json()).then(d => {
+  const source = PUBLIC_LIVE ? PUBLIC_LIVE.intraday(publicStockId(byCode[code]))
+    : fetch("api/intraday?code=" + encodeURIComponent(code), { cache: "no-store" }).then(r => r.json());
+  source.then(d => {
     INTRA[code] = { at: Date.now(), data: d.points ? d : { points: [] } };
-  }).catch(() => { INTRA[code] = { at: Date.now(), data: { points: [] } }; })
+  }).catch(() => { INTRA[code] = { at: Date.now(), data: it?.data?.points?.length ? { ...it.data, stale: true } : { points: [] } }; })
     .then(() => { if (state.view === "buy" && state.buy === code && state.period === "1D") render(); });
 }
 function intradayChart(s) {
   const it = INTRA[s.code];
   if (!it || !it.data) { loadIntraday(s.code); return `<div class="chart chart-loading">오늘 시세 불러오는 중…</div>`; }
   const pts = it.data.points || [];
-  if (pts.length < 2) return `<div class="chart chart-loading">오늘 분봉 데이터가 없습니다 (장 시작 전이거나 휴장)</div>`;
-  const d = pts.map(p => p[1]), prev = it.data.prev || s.price / (1 + s.chg / 100);
+  if (pts.length < 2) return `<div class="chart chart-loading">${PUBLIC_LIVE ? "분봉을 가져올 수 없습니다. 다른 기간의 차트를 볼 수 있습니다." : "오늘 분봉 데이터가 없습니다 (장 시작 전이거나 휴장)"}</div>`;
+  const d = pts.map(p => p[1]), hasPrev = Boolean(it.data.prev || !PUBLIC_LIVE);
+  const prev = it.data.prev || (PUBLIC_LIVE ? d[0] : s.price / (1 + s.chg / 100));
   const lo = Math.min(...d, prev), hi = Math.max(...d, prev), W = 400, H = 150, pad = 8;
   const X = i => (i / (d.length - 1)) * W, Y = v => pad + (1 - (v - lo) / (hi - lo || 1)) * (H - pad * 2);
   const line = d.map((v, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join("");
   const col = d[d.length - 1] >= prev ? "#E5322D" : "#1E64D8", yb = Y(prev).toFixed(1);
   return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
       <defs><linearGradient id="gi" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".18"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>
-      <line x1="0" x2="${W}" y1="${yb}" y2="${yb}" stroke="#C3CBD6" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>
+      ${hasPrev ? `<line x1="0" x2="${W}" y1="${yb}" y2="${yb}" stroke="#C3CBD6" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>` : ""}
       <path d="${line}L${W},${H}L0,${H}Z" fill="url(#gi)"/>
       <path d="${line}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg></div>
-    <div class="chart-foot num"><span>${pts[0][0]} ~ ${pts[pts.length - 1][0]}${s.market === "US" ? " (한국시간)" : ""} · 점선 = 전일 종가</span><span>고가 ${money(s, Math.max(...d))} · 저가 ${money(s, Math.min(...d))}</span></div>`;
+    <div class="chart-foot num"><span>${PUBLIC_LIVE ? esc(it.data.day) + " " : ""}${pts[0][0]} ~ ${pts[pts.length - 1][0]}${PUBLIC_LIVE ? ` (거래소 시간) · ${esc(quoteStatus(it.data))}` : s.market === "US" ? " (한국시간)" : ""}${hasPrev ? " · 점선 = 전일 종가" : ""}</span><span>고가 ${money(s, Math.max(...d))} · 저가 ${money(s, Math.min(...d))}</span></div>`;
 }
 
 function stockHead(s) {
@@ -316,7 +330,7 @@ function stockHead(s) {
       ${evChips(s)}</div>
       <button class="star noprint ${on ? "on" : ""}" data-act="star" data-arg="${s.code}" aria-label="관심종목"><svg width="18" height="18" viewBox="0 0 24 24" fill="${on ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linejoin="round">${ICON.star}</svg></button></div>
     <div data-lph="${s.code}">${headPrice(s)}</div>
-    <div style="margin-top:14px" class="noprint">${seg((LIVE ? [["1D", "오늘"]] : []).concat([["1M", "1개월"], ["3M", "3개월"], ["6M", "6개월"], ["1Y", "1년"]]), state.period, "period")}</div>
+    <div style="margin-top:14px" class="noprint">${seg((LIVE || PUBLIC_LIVE ? [["1D", "오늘"]] : []).concat([["1M", "1개월"], ["3M", "3개월"], ["6M", "6개월"], ["1Y", "1년"]]), state.period, "period")}</div>
     ${state.period === "1D" ? intradayChart(s) : c ? `<div class="chart">${c.svg}</div>
     <div class="ma-legend"><span><i style="background:${c.r >= 0 ? "#E5322D" : "#1E64D8"}"></i>주가</span>${[20, 60, 120].map(n => `<span><i style="background:${MA_COLORS[n]}"></i>${n}일선</span>`).join("")}</div>
     <div class="chart-foot num"><span>기간 수익률 <b class="${ud(c.r)}">${pc(c.r)}</b></span><span>최고 ${money(s, Math.max(...series(s, state.period)))} · 최저 ${money(s, Math.min(...series(s, state.period)))}</span></div>`
@@ -492,6 +506,7 @@ function renderScreenerResults() {
     <div class="card-h"><div class="card-t">검색 결과 ${res.length}종목</div><div class="card-s">${res.length > 50 ? "상위 50개 표시" : "종합점수 순"}</div></div>
     ${res.length ? res.slice(0, 50).map((o, i) => stockRow(o.s, i)).join("") : `<div class="empty-note">조건에 맞는 종목이 없습니다</div>`}
   </div>${disclaimer}`;
+  if (PUBLIC_LIVE) { applyLive(); publicSubscribe(); }
 }
 
 /* ── MY: 종목 비교 ── */
@@ -805,9 +820,59 @@ function summaryText(s) {
   return L.filter((l, i) => l !== "" || L[i - 1] !== "").join("\n");
 }
 
-/* ── 실시간 시세 (tools/live_server.py 로 열었을 때만 동작) ── */
+/* ── 공개 Worker 시세와 PC/LAN 시세 ── */
+const PUBLIC_INDICES = { KOSPI: "INDEX:KOSPI", KOSDAQ: "INDEX:KOSDAQ", "S&P500": "INDEX:SP500", NASDAQ: "INDEX:NASDAQ", "USD/KRW": "FX:USDKRW" };
+const quoteClock = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+const PUBLIC_LIVE = window.createPublicQuotes?.(publicUpdate) || null;
+const publicStockId = s => s ? `${s.market}:${s.code}` : "";
+const publicStockQuote = s => PUBLIC_LIVE?.quote(publicStockId(s));
+
+function quoteStatus(q) {
+  const mode = q.mode === "delayed" ? (q.delayMinutes > 0 ? `${q.delayMinutes}분 지연` : "지연 시세")
+    : q.mode === "eod" ? "일마감" : q.mode === "realtime" ? "실시간" : "갱신 주기 미확인";
+  if (q.stale) return q.mode === "delayed" ? `마지막 시세 · ${mode}` : "마지막 시세";
+  if (q.status === "CLOSE" && q.mode !== "eod") return q.mode === "delayed" ? `장 마감 · ${mode}` : "장 마감";
+  return mode;
+}
+
+function quoteMeta(q, cls = "quote-meta", fallback = DATA_ASOF) {
+  const time = q ? `${quoteClock.format(new Date(q.time))} KST` : `${fallback.slice(5)} 수집`;
+  const status = q ? quoteStatus(q) : "수집 시세";
+  return `<small class="${cls}${q?.mode === "realtime" && q.status === "OPEN" && !q.stale ? " on" : ""}" title="${esc(q ? `${q.source} · ${status} · ${time}` : time)}">${esc(q ? `${status} ${time}` : time)}</small>`;
+}
+
+function publicSubscribe() {
+  if (!PUBLIC_LIVE || document.hidden) return;
+  const visible = [], remaining = [];
+  document.querySelectorAll(`#v-${state.view} [data-lp], #v-${state.view} [data-lph]`).forEach(node => {
+    const id = publicStockId(byCode[node.dataset.lp || node.dataset.lph]);
+    if (!id) return;
+    const rect = node.getBoundingClientRect();
+    (rect.bottom >= 0 && rect.top <= innerHeight ? visible : remaining).push(id);
+  });
+  PUBLIC_LIVE.setSymbols([...Object.values(PUBLIC_INDICES), ...visible, ...remaining]);
+}
+
+function publicUpdate() {
+  applyLive();
+  renderTicker();
+  const mode = PUBLIC_LIVE.status();
+  const label = { connected: "시세 제공 중", offline: "시세 재연결 중", connecting: "시세 연결 중", unavailable: "수집 시세" }[mode];
+  $("#asof").innerHTML = `<b class="${mode === "connected" ? "live-dot" : "stale"}">${label}</b><br>점수 ${DATA_ASOF.slice(5)} 기준`;
+  if (mode === "connected" && state.view === "buy" && state.period === "1D" && state.buy) loadIntraday(state.buy);
+}
+
 let LIVE = false, liveTime = null;
 async function liveInit() {
+  if (PUBLIC_LIVE) {
+    let timer;
+    window.addEventListener("scroll", () => { clearTimeout(timer); timer = setTimeout(publicSubscribe, 250); }, { passive: true });
+    window.addEventListener("resize", publicSubscribe);
+    document.addEventListener("visibilitychange", publicSubscribe);
+    publicSubscribe();
+    publicUpdate();
+    return;
+  }
   try {
     const r = await fetch("api/ping", { cache: "no-store" });
     if (!r.ok || !(await r.json()).ok) return;
@@ -868,8 +933,26 @@ async function liveFlows() {
   } catch {}
 }
 function applyLive() {
-  document.querySelectorAll("[data-lp]").forEach(e => { const s = byCode[e.dataset.lp]; if (s) e.textContent = money(s, s.price); });
-  document.querySelectorAll("[data-lc]").forEach(e => { const s = byCode[e.dataset.lc]; if (!s) return; e.textContent = pc(s.chg); e.classList.remove("up", "down", "flat"); e.classList.add(ud(s.chg)); });
+  document.querySelectorAll("[data-lp]").forEach(e => {
+    const s = byCode[e.dataset.lp];
+    if (s) {
+      const q = publicStockQuote(s);
+      e.textContent = money(s, q?.price ?? s.price);
+      if (PUBLIC_LIVE) e.title = q ? `${q.source} · ${quoteStatus(q)} · ${quoteClock.format(new Date(q.time))} KST` : `${s.fallbackAt || DATA_ASOF} 수집`;
+    }
+  });
+  document.querySelectorAll("[data-lc]").forEach(e => {
+    const s = byCode[e.dataset.lc];
+    if (!s) return;
+    const q = publicStockQuote(s), chg = q ? q.chg : s.chg;
+    e.textContent = pc(chg);
+    e.classList.remove("up", "down", "flat");
+    e.classList.add(ud(chg));
+  });
+  document.querySelectorAll("[data-lmeta]").forEach(e => {
+    const s = byCode[e.dataset.lmeta];
+    if (s) e.innerHTML = quoteMeta(publicStockQuote(s), "quote-meta", s.fallbackAt);
+  });
   document.querySelectorAll("[data-lph]").forEach(e => { const s = byCode[e.dataset.lph]; if (s) e.innerHTML = headPrice(s); });
 }
 function liveBadge() {
@@ -886,6 +969,7 @@ async function refreshAll() {
   btn.classList.add("spin");
   try {
     if (LIVE) await liveTick();
+    if (PUBLIC_LIVE) PUBLIC_LIVE.refresh();
     const t = await (await fetch("data.js?t=" + Date.now(), { cache: "no-store" })).text();
     const m = t.match(/DATA_ASOF = "([^"]+)"/);
     if (m && m[1] !== DATA_ASOF) {
@@ -893,7 +977,7 @@ async function refreshAll() {
       setTimeout(() => location.reload(), 600);
       return;
     }
-    toast(LIVE ? `시세 갱신 완료 · 점수는 최신(${DATA_ASOF.slice(5)} 기준)` : `이미 최신 데이터입니다 (${DATA_ASOF.slice(5)} 기준)`);
+    toast(PUBLIC_LIVE ? `시세 갱신 요청 · 점수 ${DATA_ASOF.slice(5)} 기준` : LIVE ? `시세 갱신 완료 · 점수는 최신(${DATA_ASOF.slice(5)} 기준)` : `이미 최신 데이터입니다 (${DATA_ASOF.slice(5)} 기준)`);
   } catch {
     toast("인터넷 연결을 확인해 주세요");
   } finally {
@@ -978,8 +1062,9 @@ async function hmRemote(force) {
       const s = byCode[c];
       if (!s || price == null) continue;
       s.price = price; if (chg != null) s.chg = chg;
+      s.fallbackAt = d.asof;
     }
-    for (const n of d.indices || []) { const m = MARKET.find(x => x.name === n.name); if (m) { m.value = n.value; m.chg = n.chg; } }
+    for (const n of d.indices || []) { const m = MARKET.find(x => x.name === n.name); if (m) { m.value = n.value; m.chg = n.chg; m.fallbackAt = d.asof; } }
     hmRemoteAt = d.asof; hmRemoteOpen = d.status === "OPEN";
     applyLive(); renderTicker();
     if (hmOn()) updateHeatmap();
@@ -1434,6 +1519,7 @@ function render() {
   if (hmOn()) { drawHeatmap(); hmW = ($("#hm") || {}).clientWidth || 0; hmReg() === "US" ? usRemote() : hmRemote(); }
   ensureDetails();
   if (LIVE) { applyLive(); clearTimeout(window._liveSoon); window._liveSoon = setTimeout(liveTick, 300); }
+  if (PUBLIC_LIVE) { applyLive(); publicSubscribe(); }
   const tray = $("#tray");
   tray.innerHTML = state.cmp.length && state.view !== "my" ? `<button data-act="myt" data-arg="cmp">${ic("cmp", 16)} 비교함 ${state.cmp.length}/4 · 비교하기 ›</button>` : "";
 }

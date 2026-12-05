@@ -78,7 +78,9 @@ async function launchBrowser() {
     '--disable-component-update', '--no-first-run', '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
     '--remote-debugging-port=0', `--user-data-dir=${root}`];
   // The hosted Linux runner already isolates the job and disables Chrome's user namespace.
-  if (process.platform === 'linux' && process.env.RUNNER_ENVIRONMENT === 'github-hosted') args.push('--no-sandbox');
+  if (process.platform === 'linux' && process.env.RUNNER_ENVIRONMENT === 'github-hosted') {
+    args.push('--no-sandbox', '--disable-dev-shm-usage');
+  }
   const browser = spawn(chrome, [...args, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
   let diagnostics = '';
   browser.stderr.on('data', bytes => { diagnostics += bytes.toString(); });
@@ -90,12 +92,17 @@ async function launchBrowser() {
   };
   let debuggerSocket;
   try {
-    const port = await eventually(async () => {
-      try { return (await readFile(path.join(root, 'DevToolsActivePort'), 'utf8')).split('\n')[0]; }
+    const debugUrl = await eventually(async () => {
+      if (browser.exitCode !== null || browser.signalCode !== null) throw new Error('Chrome exited before its debugger was ready');
+      try {
+        const port = (await readFile(path.join(root, 'DevToolsActivePort'), 'utf8')).split('\n')[0].trim();
+        const response = await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(1500) });
+        const pages = await response.json();
+        return pages.find(page => page.type === 'page')?.webSocketDebuggerUrl;
+      }
       catch { return null; }
-    }, 'Chrome did not start its debugger');
-    const pages = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
-    debuggerSocket = new WebSocket(pages.find(page => page.type === 'page').webSocketDebuggerUrl);
+    }, 'Chrome did not start its debugger', 45_000);
+    debuggerSocket = new WebSocket(debugUrl);
     await once(debuggerSocket, 'open');
   } catch (error) {
     await shutdown();
@@ -137,7 +144,7 @@ async function launchBrowser() {
 let browser;
 after(async () => { if (browser) await browser.close(); });
 
-test('GitHub Pages-style URL renders the original app with no Worker configured', { skip: !chrome, timeout: 25_000 }, async t => {
+test('GitHub Pages-style URL renders the original app with no Worker configured', { skip: !chrome, timeout: 90_000 }, async t => {
   browser ||= await launchBrowser();
   const site = await startSite();
   t.after(site.shutdown);
@@ -152,7 +159,7 @@ test('GitHub Pages-style URL renders the original app with no Worker configured'
 });
 
 test('GitHub Pages-style URL updates through SSE, retains a separate market label and loads detail bars',
-  { skip: !chrome, timeout: 25_000 }, async t => {
+  { skip: !chrome, timeout: 90_000 }, async t => {
     browser ||= await launchBrowser();
     const observed = { stream: [], intraday: [] };
     const streams = new Set();

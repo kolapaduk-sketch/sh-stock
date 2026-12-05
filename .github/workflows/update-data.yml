@@ -93,6 +93,15 @@ jobs:
           done
       - uses: actions/configure-pages@v5
         if: steps.fresh.outputs.skip != 'true'
+      - uses: actions/setup-node@v4
+        if: steps.fresh.outputs.skip != 'true'
+        with:
+          node-version: '24'
+      - name: 공개 시세 주소 설정
+        if: steps.fresh.outputs.skip != 'true'
+        env:
+          LIVE_API_URL: ${{ vars.LIVE_API_URL }}
+        run: node tools/write_live_config.mjs
       - uses: actions/upload-pages-artifact@v3
         if: steps.fresh.outputs.skip != 'true'
         with:

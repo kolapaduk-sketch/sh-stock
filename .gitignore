@@ -16,3 +16,9 @@ tools/verify_report.txt
 
 # 공공데이터포털 인증키 (로컬 테스트용, 절대 올리지 않음)
 datagokr_key.txt
+
+# Cloudflare Worker local secrets and state
+.dev.vars*
+!.dev.vars.example
+.env*
+.wrangler/

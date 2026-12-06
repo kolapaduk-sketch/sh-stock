@@ -47,7 +47,7 @@ window.createPublicQuotes = function createPublicQuotes(onUpdate) {
     revision++;
     stream?.close();
     stream = null;
-    rest?.abort();
+    rest?.controller.abort();
     rest = null;
     clearTimeout(fallbackTimer);
     clearTimeout(retryTimer);
@@ -60,22 +60,32 @@ window.createPublicQuotes = function createPublicQuotes(onUpdate) {
     retryMs = Math.min(60_000, Math.round(retryMs * 1.7));
   }
 
-  async function poll() {
-    if (rest || document.hidden || !ids.length) return;
+  function poll() {
+    if (rest) return rest.promise;
+    if (document.hidden || !ids.length) return Promise.resolve('unavailable');
+    clearTimeout(fallbackTimer);
     const current = revision;
     const controller = new AbortController();
-    rest = controller;
+    const request = { controller };
+    rest = request;
     const timeout = setTimeout(() => controller.abort(), 8000);
-    try {
-      const data = await read(api('quotes', 'symbols', ids.join(',')), controller.signal);
-      if (current === revision) accept(data);
-    } catch {
-      if (current === revision && !lastFrame) { status = 'offline'; onUpdate(); }
-    } finally {
-      clearTimeout(timeout);
-      if (rest === controller) rest = null;
-      if (current === revision && !lastFrame) fallbackTimer = setTimeout(poll, 12_000);
-    }
+    request.promise = (async () => {
+      try {
+        const data = await read(api('quotes', 'symbols', ids.join(',')), controller.signal);
+        if (current !== revision) return 'unavailable';
+        if (!accept(data)) return 'error';
+        const received = ids.map(id => data.quotes[id]).filter(q => q?.price > 0 && Number.isFinite(Date.parse(q.time)));
+        return received.some(q => !q.stale) ? 'received' : received.length ? 'cached' : 'unavailable';
+      } catch {
+        if (current === revision && !lastFrame) { status = 'offline'; onUpdate(); }
+        return current === revision ? 'error' : 'unavailable';
+      } finally {
+        clearTimeout(timeout);
+        if (rest === request) rest = null;
+        if (current === revision && !lastFrame) fallbackTimer = setTimeout(poll, 12_000);
+      }
+    })();
+    return request.promise;
   }
 
   function disconnected() {
@@ -125,12 +135,14 @@ window.createPublicQuotes = function createPublicQuotes(onUpdate) {
       newest = 0;
       start();
     },
-    refresh() { void poll(); },
+    refresh() { return poll(); },
     status() { return status; },
     quote(id) {
       const value = values.get(id);
       if (!value || now() - value.seen > 300_000) return null;
-      return { ...value.quote, stale: value.quote.stale || status === 'offline' };
+      const quote = { ...value.quote, stale: value.quote.stale || status === 'offline' };
+      if (Object.hasOwn(quote, 'marketEvent')) quote.marketEventStale = quote.marketEventStale || status === 'offline';
+      return quote;
     },
     async intraday(id) {
       return read(api('intraday', 'symbol', id), AbortSignal.timeout(8000));

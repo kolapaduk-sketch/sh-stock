@@ -53,7 +53,7 @@
     <button data-act="go" data-arg="screen"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></svg>조건검색</button>
     <button data-act="go" data-arg="my"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/></svg>MY</button>
   </nav>
-  <div class="toast" id="toast"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <div class="sheet" id="sheet"></div>
 </div>
 
@@ -65,7 +65,7 @@
     s.src = files[0] + "?t=" + Date.now();
     s.onload = s.onerror = function () { load(files.slice(1)); };
     document.body.appendChild(s);
-  })(["data.js", "verify.js", "history/index.js", "history/flows.js", "engine.js", "live-config.js", "live-quotes.js", "app.js"]);
+  })(["data.js", "verify.js", "history/index.js", "history/flows.js", "engine.js", "live-config.js", "live-quotes.js", "desk-today.js", "desk-consult.js", "desk-scenario.js", "desk-monitor.js", "app.js"]);
   // 스마트폰 홈 화면 설치·오프라인용 (http/https 로 열었을 때만)
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(function () {});
 </script>

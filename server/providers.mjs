@@ -56,9 +56,6 @@ export function createProviders(env, request = fetch) {
     if (bridgeLicensed && (bridgeMarkets.has(id) || bridgeMarkets.has(group))) return 'licensed-feed';
     return twelve(id) ? 'twelve-data' : null;
   }
-  function supportsRealtime(id) {
-    return marketFor(id) === 'licensed-feed' || twelve(id)?.mode === 'realtime';
-  }
   async function twelveRequest(endpoint, params) {
     const url = new URL(`https://api.twelvedata.com/${endpoint}`);
     for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
@@ -117,5 +114,5 @@ export function createProviders(env, request = fetch) {
     const prev = points[0]?.[0] === '09:30' ? number(session[0]?.previous_close) : null;
     return { day, points, prev, mode: meta.mode, delayMinutes: meta.delayMinutes, source: tdSource };
   }
-  return { marketFor, supportsRealtime, getQuotes, getIntraday };
+  return { marketFor, getQuotes, getIntraday };
 }

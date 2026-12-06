@@ -87,7 +87,6 @@ Worker에는 이 형식을 소비하는 HTTPS 어댑터가 포함되어 있습�
 
 ```sh
 node server/generate-symbols.mjs
-npm ci
 node --test
 npx --yes wrangler@4.171.0 deploy --dry-run --config server/wrangler.toml
 npx --yes wrangler@4.171.0 login
@@ -120,16 +119,3 @@ curl 'https://WORKER_HOST/v1/intraday?symbol=US:AAPL'
 ```
 
 긴급히 시세 연결을 해제할 때는 GitHub의 `LIVE_API_URL`을 지우고 `update-data`를 다시 실행합니다. 기존 데이터가 폴백으로 표시됩니다.
-
-## 4. 스마트폰 지수 알림
-
-시장 → 지수 알림은 코스피 100포인트 간격과 코스닥 50포인트 간격 및 660선을 감시합니다. 감시는 기기 등록 후 Worker에서 진행합니다. 한국 시간 기준 평일 장 전후에 지수를 조회하며, 공급자가 장중 실시간으로 표시한 최신 값만 통과 판정에 사용합니다. 첫 관측이나 장중 연결 공백 뒤에는 기준값부터 다시 잡습니다. 조회 간격 사이에 발생하고 되돌아온 움직임은 관측되지 않을 수 있습니다.
-
-- `LICENSED_FEED_MARKETS`에는 `INDEX:KOSPI,INDEX:KOSDAQ`를 추가합니다. 공급자가 두 지수에 `OPEN`, `realtime`, 현재 거래 시각을 반환하고 지수값을 포함한 알림 이용까지 허용하는지 확인합니다.
-- Worker에는 VAPID 키 쌍을 등록합니다. 아래 명령은 키를 터미널에 출력하지 않고 Worker Secrets로 전달합니다. 최초 설정 뒤에는 기존 구독이 사용할 키를 유지합니다.
-
-```sh
-node server/generate-push-keys.mjs 'mailto:운영자메일주소' | npx --yes wrangler@4.171.0 secret bulk --config server/wrangler.toml
-```
-
-`GET /v1/index-alerts`에서 공개 키와 설정된 지수의 목록을 확인하고, iPhone에서는 Safari에서 사이트를 홈 화면에 추가한 뒤 열어 알림을 켭니다. 다른 지원 브라우저에서는 사이트의 **시장 → 지수 알림**에서 켭니다. **테스트 알림 보내기**는 장 상태와 무관하게 기기 수신을 확인할 수 있습니다.

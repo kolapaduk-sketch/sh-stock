@@ -155,6 +155,10 @@ test('GitHub Pages-style URL renders the original app with no Worker configured'
   assert.equal(await browser.evaluate('document.querySelectorAll("#ticker .tk").length'), 5);
   await browser.evaluate('document.querySelector("#nav [data-arg=screen]").click()');
   assert.equal(await browser.evaluate('document.querySelector("#v-screen").classList.contains("on")'), true);
+  await browser.evaluate('location.hash = "index-alerts"');
+  await eventually(() => browser.evaluate('document.querySelector("#v-flow.on [aria-label=\"지수 알림\"]")?.textContent.includes("660선 추가")'),
+    'The index alert link did not open the configured alert rules');
+  assert.equal(await browser.evaluate('document.querySelector("#index-alert-controls button").disabled'), true);
   assert.deepEqual(browser.errors, []);
 });
 

@@ -1,6 +1,7 @@
 import { createProviders } from './providers.mjs';
 import { INDEX_SYMBOLS, stockSymbol } from './symbol-catalog.mjs';
 import { symbols } from './symbols.mjs';
+import { IndexAlerts } from './index-alerts.mjs';
 
 const PAGE_ORIGIN = 'https://kolapaduk-sketch.github.io';
 const MAX_SYMBOLS = 60;
@@ -11,9 +12,29 @@ const MAX_QUOTE_CACHE_AGE = 6 * 60 * 60 * 1000;
 const HEARTBEAT_MS = 20_000;
 const encoder = new TextEncoder();
 const routes = new Set(['/v1/health', '/v1/quotes', '/v1/stream', '/v1/intraday']);
+const alertConfig = '/v1/index-alerts';
+const alertActions = new Set(['status', 'enable', 'disable', 'test'].map(action => `${alertConfig}/${action}`));
 
 function json(body, status = 200) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
+}
+
+async function subscriptionBody(request) {
+  if (!/^application\/json(?:;|$)/i.test(request.headers.get('Content-Type') || '') || !request.body) return null;
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0;
+  let body = '';
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) return body + decoder.decode();
+    size += value.byteLength;
+    if (size > 4096) {
+      await reader.cancel();
+      return null;
+    }
+    body += decoder.decode(value, { stream: true });
+  }
 }
 
 function selectedSymbols(url) {
@@ -35,17 +56,22 @@ export default {
     const url = new URL(request.url);
     const origin = request.headers.get('Origin');
     const allowed = String(env.LIVE_ALLOWED_ORIGINS || PAGE_ORIGIN).split(',').map(value => value.trim());
+    const isAlertAction = alertActions.has(url.pathname);
+    const isAlertRoute = url.pathname === alertConfig || isAlertAction;
     let response;
     if (origin && !allowed.includes(origin)) response = json({ error: 'origin_not_allowed' }, 403);
-    else if (!routes.has(url.pathname)) response = json({ error: 'not_found' }, 404);
+    else if (!routes.has(url.pathname) && !isAlertRoute) response = json({ error: 'not_found' }, 404);
     else if (request.method === 'OPTIONS') response = new Response(null, { status: 204 });
-    else if (request.method !== 'GET') response = json({ error: 'method_not_allowed' }, 405);
-    else if (url.pathname !== '/v1/health' && !selectedSymbols(url)) response = json({ error: 'invalid_symbols' }, 400);
+    else if (request.method !== (isAlertAction ? 'POST' : 'GET')) response = json({ error: 'method_not_allowed' }, 405);
+    else if (isAlertAction && !origin) response = json({ error: 'origin_required' }, 403);
+    else if (!isAlertRoute && url.pathname !== '/v1/health' && !selectedSymbols(url)) response = json({ error: 'invalid_symbols' }, 400);
     else {
       try {
         const headers = new Headers({ 'X-Relay-IP': request.headers.get('CF-Connecting-IP') || '' });
         const relay = env.QUOTE_RELAY.getByName('public-v1');
-        response = await relay.fetch(new Request(url, { headers, signal: request.signal }));
+        const body = isAlertAction ? await subscriptionBody(request) : undefined;
+        response = body === null ? json({ error: 'invalid_body' }, 400)
+          : await relay.fetch(new Request(url, { method: request.method, headers, body, signal: request.signal }));
       } catch {
         response = json({ error: 'relay_unavailable' }, 503);
       }
@@ -53,9 +79,11 @@ export default {
     const headers = new Headers(response.headers);
     headers.set('Vary', 'Origin');
     headers.set('X-Content-Type-Options', 'nosniff');
+    if (isAlertRoute) headers.set('Cache-Control', 'no-store');
     if (origin && allowed.includes(origin)) headers.set('Access-Control-Allow-Origin', origin);
     if (request.method === 'OPTIONS' && response.ok) {
-      headers.set('Access-Control-Allow-Methods', 'GET, OPTIONS');
+      headers.set('Access-Control-Allow-Methods', isAlertAction ? 'POST, OPTIONS' : 'GET, OPTIONS');
+      if (isAlertAction) headers.set('Access-Control-Allow-Headers', 'Content-Type');
       headers.set('Access-Control-Max-Age', '600');
     }
     return new Response(response.body, { status: response.status, headers });
@@ -135,10 +163,12 @@ export class QuoteRelay {
     this.clients = new Set();
     this.timer = null;
     this.publishing = false;
+    this.alerts = new IndexAlerts(this.storage, env, this);
   }
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === alertConfig || alertActions.has(url.pathname)) return this.alerts.fetch(request, url.pathname);
     if (url.pathname === '/v1/health') {
       const sample = ['KR:005930', 'US:AAPL', 'INDEX:KOSPI', 'INDEX:KOSDAQ', 'INDEX:SP500', 'INDEX:NASDAQ', 'FX:USDKRW'];
       const configured = sample.filter(id => this.providers.marketFor(id));

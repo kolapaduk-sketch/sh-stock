@@ -12,4 +12,8 @@ export class MarketQuotes extends DurableObject {
   fetch(request) {
     return this.relay.fetch(request);
   }
+
+  alarm() {
+    return this.relay.alerts.alarm();
+  }
 }

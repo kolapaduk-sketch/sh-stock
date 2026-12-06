@@ -75,6 +75,12 @@ Worker에는 이 형식을 소비하는 HTTPS 어댑터가 포함되어 있습�
 
 `time`에는 시간대가 포함된 공급자 시각을, 분봉 `points`에는 거래소 현지 시간을 넣습니다. `chg`는 전일 종가 대비 퍼센트, `diff`는 전일 종가와의 가격 차이이며 두 값은 `null`도 허용합니다. `status`는 `OPEN`, `CLOSE`, `UNKNOWN` 중 하나입니다. `mode`는 `realtime`, `delayed`, `eod`, `unknown` 중 하나입니다. 승인된 범위 밖이거나 응답할 수 없는 종목은 `quotes`에서 생략합니다.
 
+**장중 점검용 선택 필드**
+
+- `volume`, `averageVolume`은 각각 같은 거래 범위의 당일 누적 거래량과 일평균 거래량입니다. 주 단위 숫자 쌍으로 전달합니다. 미국 주식의 Twelve Data 연동은 `/quote`의 일봉과 20기간 평균 거래량을 사용합니다.
+- `marketEvent`는 공급자가 확인한 **활성** 거래소 이벤트입니다. `{"kind":"VI","time":"2026-12-04T09:31:00+09:00"}` 형태로 넣고 거래정지는 `kind`에 `HALT`를 사용합니다. 거래가 정지된 종목은 마지막으로 확인된 양수 가격과 그 거래 시각을 함께 전달합니다.
+- 공급자가 해당 종목의 이벤트 상태를 확인해 활성 이벤트가 없으면 `marketEvent: null`을 전달합니다. 이벤트 정보 제공 범위 밖이면 이 필드를 생략합니다. Worker가 `marketEventAsOf`와 `marketEventStale`를 붙여 마지막 성공 수신과 갱신 실패를 구분합니다. 화면은 시세 공급 범위가 확보된 종목에서만 활성 이벤트를 표시합니다.
+
 ## 2. Worker 배포
 
 저장소 루트에서 Node.js 24 이상을 사용합니다. 최초 배포 전에는 계약에 맞는 설정을 `server/wrangler.toml`의 `[vars]` 또는 Cloudflare 대시보드의 Worker Variables로 입력합니다. 비밀 값은 Worker Secrets에만 저장합니다. 하나의 계약 가능한 공급자만 있어도 먼저 해당 시장만 활성화할 수 있습니다. Worker와 키가 전혀 없으면 기존 공개 데이터로 계속 표시됩니다.

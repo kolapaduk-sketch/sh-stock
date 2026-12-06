@@ -80,7 +80,7 @@ function normalizedQuote(quote, now) {
   const mode = ['realtime', 'delayed', 'eod'].includes(quote.mode) ? quote.mode : 'unknown';
   const delay = mode === 'realtime' ? 0 : quote.delayMinutes;
   const delayMinutes = validNumber(delay) && delay >= 0 ? delay : null;
-  return {
+  const result = {
     price: quote.price,
     chg: validNumber(quote.chg) ? quote.chg : null,
     diff: validNumber(quote.diff) ? quote.diff : null,
@@ -88,6 +88,21 @@ function normalizedQuote(quote, now) {
     status, mode, delayMinutes,
     source: quote.source.trim().slice(0, 80),
   };
+  if (validNumber(quote.volume) && quote.volume >= 0 && validNumber(quote.averageVolume) && quote.averageVolume > 0) {
+    result.volume = quote.volume;
+    result.averageVolume = quote.averageVolume;
+  }
+  if (quote.marketEvent === null) result.marketEvent = null;
+  else {
+    const event = quote.marketEvent;
+    if (event && ['VI', 'HALT'].includes(event.kind) && typeof event.time === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/.test(event.time)) {
+      const eventAt = Date.parse(event.time);
+      if (Number.isFinite(eventAt) && eventAt <= now + 60_000) {
+        result.marketEvent = { kind: event.kind, time: new Date(eventAt).toISOString() };
+      }
+    }
+  }
+  return result;
 }
 
 function normalizedIntraday(value) {
@@ -231,6 +246,10 @@ export class QuoteRelay {
         (quote.delayMinutes !== null && age > quote.delayMinutes * 60_000 + 180_000);
       const transportExpired = now - entry.received > Math.max(60_000, this.nextRefresh(quote) * 2);
       quotes[id] = { ...quote, stale: Boolean(entry.failures || tradeExpired || transportExpired) };
+      if (Object.hasOwn(quote, 'marketEvent')) {
+        quotes[id].marketEventAsOf = new Date(entry.received).toISOString();
+        quotes[id].marketEventStale = Boolean(entry.failures || transportExpired);
+      }
     }
     return { asOf: new Date(now).toISOString(), quotes, unavailable };
   }

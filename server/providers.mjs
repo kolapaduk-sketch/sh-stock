@@ -78,7 +78,7 @@ export function createProviders(env, request = fetch) {
     const requests = ids.map(id => [id, twelve(id)]).filter(([, meta]) => meta);
     if (!requests.length) return {};
     // The daily quote compares with the prior daily close. last_quote_at supplies the current bar's update time.
-    const payload = await twelveRequest('quote', { symbol: requests.map(([, meta]) => meta.symbol).join(','), interval: '1day' });
+    const payload = await twelveRequest('quote', { symbol: requests.map(([, meta]) => meta.symbol).join(','), interval: '1day', volume_time_period: 20 });
     const quotes = {};
     for (const [id, meta] of requests) {
       const found = requests.length === 1 ? (payload[meta.symbol] || payload) : payload[meta.symbol];
@@ -94,6 +94,10 @@ export function createProviders(env, request = fetch) {
         price, chg: number(found.percent_change), diff: number(found.change), time: new Date(seconds * 1000).toISOString(),
         status, mode, delayMinutes: mode === 'unknown' ? null : meta.delayMinutes, source: tdSource,
       };
+      const volume = number(found.volume), averageVolume = number(found.average_volume);
+      if (id.startsWith('US:') && volume != null && volume >= 0 && averageVolume > 0) {
+        Object.assign(quotes[id], { volume, averageVolume });
+      }
     }
     return quotes;
   }

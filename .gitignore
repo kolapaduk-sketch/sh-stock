@@ -22,4 +22,3 @@ datagokr_key.txt
 !.dev.vars.example
 .env*
 .wrangler/
-node_modules/

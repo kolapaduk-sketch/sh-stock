@@ -1234,8 +1234,8 @@ function invBars(f) {
 }
 function viewMarket() {
   const tab = state.flowTab || "map";
-  const tabs = [["map", "히트맵"], ["desk-monitor", "장중 점검"], ["index-alerts", "지수 알림"], ["tg", "시황"], ["fg", "심리"], ["cr", "신용"], ["flow", "수급"]];
-  const views = { map: viewHeatmap, "desk-monitor": viewDeskMonitor, "index-alerts": () => viewIndexAlerts(), tg: viewTg, fg: viewFg, cr: viewCredit, flow: viewFlow };
+  const tabs = [["map", "히트맵"], ["desk-monitor", "장중 점검"], ["tg", "시황"], ["fg", "심리"], ["cr", "신용"], ["flow", "수급"]];
+  const views = { map: viewHeatmap, "desk-monitor": viewDeskMonitor, tg: viewTg, fg: viewFg, cr: viewCredit, flow: viewFlow };
   return `<div class="desk-market-tabs">${seg(tabs, tab, "flowtab", "seg-navy")}</div>${(views[tab] || viewHeatmap)()}`;
 }
 
@@ -1569,9 +1569,6 @@ function render() {
   tray.innerHTML = state.cmp.length && state.view !== "my" ? `<button data-act="myt" data-arg="cmp">${ic("cmp", 16)} 비교함 ${state.cmp.length}/4 · 비교하기 ›</button>` : "";
 }
 function go(v) {
-  if (window.location.hash === "#index-alerts" && (v !== "flow" || state.flowTab !== "index-alerts")) {
-    window.history.replaceState(null, "", window.location.pathname + window.location.search);
-  }
   state.view = v;
   document.querySelectorAll(".view").forEach(e => e.classList.toggle("on", e.id === "v-" + v));
   document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.arg === v));
@@ -1592,11 +1589,7 @@ const ACTIONS = {
   mode: a => { state.mode = a; render(); },
   homemkt: a => { state.homeMkt = a; render(); },
   flowmkt: a => { state.flowMkt = a; render(); },
-  flowtab: a => {
-    state.flowTab = a;
-    if (window.location.hash === "#index-alerts" && a !== "index-alerts") go("flow");
-    else render();
-  },
+  flowtab: a => { state.flowTab = a; render(); },
   hmmkt: a => { state.hmMkt = a; render(); },
   hmreg: a => { state.hmReg = a; render(); },
   fgreg: a => { state.fgReg = a; render(); },
@@ -1618,7 +1611,6 @@ const ACTIONS = {
   desktoggle: a => { deskTodayToggle(a); render(); },
   "desk-scenario": (a, el) => { if (deskScenarioClick(a, el)) render(); },
   "desk-monitor": a => { deskMonitorFilter(a); render(); },
-  "index-alert": a => { void indexAlertAction(a); },
   "desk-consult": a => { state.deskConsultCode = state.deskConsultCode === a ? null : a; render(); },
   "desk-consult-copy": a => { if (byCode[a]) copyText(deskConsultText(byCode[a]), "상담 카드 내용을 복사했습니다"); },
   myt: a => { state.myTab = a; state.view === "my" ? render() : go("my"); },
@@ -1657,14 +1649,6 @@ document.addEventListener("input", e => {
   $("#asof").innerHTML = `${DATA_ASOF.slice(5)} 기준${age > 36 ? ` <b class="stale">· ${Math.floor(age / 24)}일 전 데이터</b>` : ""}`;
 })();
 renderTicker();
-function openIndexAlertLink() {
-  if (window.location.hash === "#index-alerts") {
-    state.flowTab = "index-alerts";
-    go("flow");
-  }
-}
-window.addEventListener("hashchange", openIndexAlertLink);
-if (window.location.hash === "#index-alerts") openIndexAlertLink();
-else render();
+render();
 loadPerfSnaps();
 liveInit();

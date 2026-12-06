@@ -2,10 +2,10 @@ name: test-quotes
 
 on:
   pull_request:
-    paths: ['app/**', 'server/**', 'tests/**', 'tools/write_live_config.mjs', '.github/workflows/*quotes.yml', 'package*.json']
+    paths: ['app/**', 'server/**', 'tests/**', 'tools/write_live_config.mjs', '.github/workflows/*quotes.yml']
   push:
     branches: [main, 'codex/**']
-    paths: ['app/**', 'server/**', 'tests/**', 'tools/write_live_config.mjs', '.github/workflows/*quotes.yml', 'package*.json']
+    paths: ['app/**', 'server/**', 'tests/**', 'tools/write_live_config.mjs', '.github/workflows/*quotes.yml']
 
 permissions:
   contents: read
@@ -19,7 +19,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: npm ci
       - run: node server/generate-symbols.mjs
       - run: node --test
       - run: npx --yes wrangler@4.171.0 deploy --dry-run --config server/wrangler.toml --outdir "$RUNNER_TEMP/sh-stock-quotes"

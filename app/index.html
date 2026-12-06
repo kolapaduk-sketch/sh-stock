@@ -65,7 +65,7 @@
     s.src = files[0] + "?t=" + Date.now();
     s.onload = s.onerror = function () { load(files.slice(1)); };
     document.body.appendChild(s);
-  })(["data.js", "verify.js", "history/index.js", "history/flows.js", "engine.js", "live-config.js", "live-quotes.js", "desk-today.js", "desk-consult.js", "desk-scenario.js", "desk-monitor.js", "index-alerts.js", "app.js"]);
+  })(["data.js", "verify.js", "history/index.js", "history/flows.js", "engine.js", "live-config.js", "live-quotes.js", "desk-today.js", "desk-consult.js", "desk-scenario.js", "desk-monitor.js", "app.js"]);
   // 스마트폰 홈 화면 설치·오프라인용 (http/https 로 열었을 때만)
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(function () {});
 </script>

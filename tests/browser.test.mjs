@@ -231,3 +231,48 @@ test('GitHub Pages-style URL updates through SSE, retains a separate market labe
       'SSE did not reconnect and resume publishing');
     assert.deepEqual(browser.errors, []);
   });
+
+test('the four new desk features work from their normal navigation without a quote server',
+  { skip: !chrome, timeout: 90_000 }, async t => {
+    browser ||= await launchBrowser();
+    const site = await startSite();
+    t.after(site.shutdown);
+    await browser.navigate(`${site.origin}/sh-stock/`);
+    const click = selector => browser.evaluate(`document.querySelector(${JSON.stringify(selector)})?.click()`);
+    const has = (selector, text) => browser.evaluate(`document.querySelector(${JSON.stringify(selector)})?.textContent.includes(${JSON.stringify(text)})`);
+
+    await eventually(() => has('.desk-entry', '오늘 대응'), 'The premarket shortcut did not render');
+    await click('.desk-entry');
+    assert.equal(await has('.desk-workspace', '확인 대기'), true);
+    await eventually(() => has('.desk-workspace', '확인함'), 'The desk did not list an item from the collection fixture');
+    const first = await browser.evaluate('document.querySelector(".desk-item .desk-stock").dataset.arg');
+    await click('.desk-item .desk-check');
+    assert.equal(await browser.evaluate(`Boolean(document.querySelector('.desk-item .desk-stock[data-arg="${first}"]'))`), false);
+    await click('.desk-workspace [data-arg="everything"]');
+    assert.equal(await browser.evaluate(`document.querySelector('.desk-item .desk-stock[data-arg="${first}"]').closest('.desk-item').querySelector('.desk-check').getAttribute('aria-pressed')`), 'true');
+
+    await click('#v-my [data-arg="scenario"]');
+    assert.equal(await has('.desk-scenario', '모의 보유종목 영향도'), true);
+    await click('.desk-scenario [data-arg="example"]');
+    assert.equal(await has('#desk-scenario-result', '원화 평가 변화'), true);
+    await browser.evaluate(`(() => {
+      const input = document.querySelector('[data-desk-scenario-field="fxShock"]');
+      input.value = '5';
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    assert.equal(await browser.evaluate('document.querySelector("[data-desk-scenario-field=fxShock]").value'), '5');
+
+    await click('#nav [data-arg="buy"]');
+    await click('#v-buy [data-target="q-buy"][data-arg="005930"]');
+    await click('#v-buy .desk-stock-actions [data-act="desk-consult"]');
+    assert.equal(await has('.desk-consult', '공시 확인'), true);
+    assert.equal(await has('.desk-consult', '다음 일정'), true);
+
+    await click('#nav [data-arg="flow"]');
+    await click('#v-flow [data-act="flowtab"][data-arg="desk-monitor"]');
+    assert.equal(await has('#v-flow .sec-title', '장중 점검'), true);
+    assert.equal(await has('#desk-monitor-content', 'VI·거래정지 상태 수신 대기'), true);
+    await click('#v-flow [data-act="desk-monitor"][data-arg="all"]');
+    assert.equal(await has('#desk-monitor-content', '점검 목록'), true);
+    assert.deepEqual(browser.errors, []);
+  });

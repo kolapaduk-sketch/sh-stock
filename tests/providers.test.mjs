@@ -22,17 +22,19 @@ test('Twelve Data uses daily comparison and the latest bar timestamp, keeping th
     assert.equal(url.pathname, '/quote');
     assert.equal(url.searchParams.get('symbol'), 'AAPL');
     assert.equal(url.searchParams.get('interval'), '1day');
+    assert.equal(url.searchParams.get('volume_time_period'), '20');
     assert.equal(options.headers.Authorization, 'apikey demo-secret');
     assert.doesNotMatch(url.href, /demo-secret/);
     assert.equal(options.redirect, 'manual');
     return Response.json({ close: '101', currency: 'USD', previous_close: '100', change: '1', percent_change: '1',
+      volume: '300', average_volume: '120',
       timestamp: 1764772800, last_quote_at: 1764792100, is_market_open: true });
   });
   assert.equal(providers.marketFor('US:AAPL'), 'twelve-data');
   assert.equal(providers.marketFor('INDEX:NASDAQ'), null);
   assert.deepEqual((await providers.getQuotes(['US:AAPL']))['US:AAPL'], {
     price: 101, chg: 1, diff: 1, status: 'OPEN', mode: 'delayed', delayMinutes: 15,
-    source: 'Twelve Data', time: new Date(1764792100 * 1000).toISOString(),
+    source: 'Twelve Data', time: new Date(1764792100 * 1000).toISOString(), volume: 300, averageVolume: 120,
   });
 });
 

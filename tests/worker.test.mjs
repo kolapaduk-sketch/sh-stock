@@ -123,6 +123,31 @@ test('after an upstream failure a cached result is marked stale then expires', a
   assert.deepEqual(expired.unavailable, ['US:AAPL']);
 });
 
+test('halt information remains current when the last trade is old and expires on an upstream failure', async t => {
+  let now = Date.parse(stamp) + 600_000;
+  t.mock.method(Date, 'now', () => now);
+  const provider = sampleProvider();
+  let available = true;
+  provider.getQuotes = async () => {
+    if (!available) throw new Error('upstream unavailable');
+    return { 'US:AAPL': { ...realtime, volume: 300, averageVolume: 90,
+      marketEvent: { kind: 'HALT', time: stamp } } };
+  };
+  const service = harness(provider, { QUOTE_REFRESH_MS: '2000' });
+  const path = '/v1/quotes?symbols=US:AAPL';
+  const current = (await (await service.fetch(path)).json()).quotes['US:AAPL'];
+  assert.equal(current.stale, true);
+  assert.equal(current.marketEventStale, false);
+  assert.deepEqual(current.marketEvent, { kind: 'HALT', time: stamp });
+  assert.equal(current.volume, 300);
+  assert.equal(current.averageVolume, 90);
+  available = false;
+  now += 15_000;
+  const fallback = (await (await service.fetch(path)).json()).quotes['US:AAPL'];
+  assert.equal(fallback.marketEventStale, true);
+  assert.equal(fallback.marketEventAsOf, current.marketEventAsOf);
+});
+
 test('SSE emits the same normalized payload as the quote API', { timeout: 5000 }, async t => {
   t.mock.method(Date, 'now', () => Date.parse(stamp));
   const service = harness(sampleProvider());

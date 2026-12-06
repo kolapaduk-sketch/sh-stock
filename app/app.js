@@ -3,6 +3,10 @@
 // ─────────────────────────────────────────────────────────────
 const $ = s => document.querySelector(s);
 const byCode = Object.fromEntries(STOCKS.map(s => [s.code, s]));
+// Keep collection-time values available for desk comparisons after live overlays update the main views.
+const DESK_BASE_STOCKS = STOCKS.map(s => Object.freeze({ ...s }));
+const DESK_BASE_MARKET = MARKET.map(m => Object.freeze({ ...m }));
+const SNAPSHOT_PREVIEW = window.SH_STOCK_PREVIEW || window.location?.protocol === "file:";
 const SECTORS = [...new Set(STOCKS.map(s => s.sector))].sort();
 window.NEWS = window.NEWS || {};
 const hasNews = code => !!NEWS[code];
@@ -42,7 +46,7 @@ const SCR_DEFAULT = { market: "all", sector: "", perMax: "", roeMin: "", divMin:
 const state = {
   view: "home", buy: null, sell: null, mode: "similar", period: "3M",
   homeMkt: "all", altMkt: "all", briefMkt: "KR", scr: { ...SCR_DEFAULT },
-  myTab: "cmp", calScope: "mine", perfMkt: "all", perfBase: null,
+  myTab: "desk", calScope: "mine", perfMkt: "all", perfBase: null,
   watch: new Set(store.get("watch", [])),
   cmp: store.get("cmp", []).filter(c => byCode[c]),
 };
@@ -186,6 +190,7 @@ const PICKERS = {
   "q-buy": c => { state.buy = c; render(); window.scrollTo(0, 0); },
   "q-sell": c => { state.sell = c; render(); window.scrollTo(0, 0); },
   "q-cmp": c => addCompare(c),
+  "q-desk-scenario": c => { if (deskScenarioAdd(c)) render(); },
 };
 
 const disclaimer = `<div class="disc"><b>투자 유의사항</b> · 본 화면의 점수·추천·뉴스 요약은 공개 데이터(Yahoo Finance·네이버 증권, ${DATA_ASOF} 수집)에 룰 기반 지표를 적용한 참고 정보이며 투자 권유가 아닙니다. 시세 시각과 갱신 방식은 화면에 표시되며 데이터에 오류가 있을 수 있습니다. 투자 판단과 결과의 책임은 투자자 본인에게 있습니다.</div>`;
@@ -256,6 +261,7 @@ function viewHome() {
   }).sort((a, b) => b.r - a.r);
   const heatCol = r => { const a = Math.min(Math.abs(r) / 10, 1) * .75 + .25; return r >= 0 ? `rgba(229,50,45,${a})` : `rgba(30,100,216,${a})`; };
   return `
+  <button type="button" class="desk-entry noprint" data-act="myt" data-arg="desk"><span><b>오늘 대응</b><small>관심종목 일정·등락·수급</small></span><span aria-hidden="true">›</span></button>
   ${briefCard()}
   <div class="hero hero-sm">
     <div class="hero-btns" style="margin-top:0">
@@ -363,14 +369,17 @@ function viewBuy() {
   const up = Engine.upsideOf(s), pos = Engine.rangePos(s), sp = Engine.sectorPer(s);
   const item = (cls, ico, r) => `<div class="rs"><div class="rs-ic ${cls}">${ico}</div><div><b>${r.t}</b><p>${r.d}</p></div></div>`;
   const inCmp = state.cmp.includes(s.code);
+  const consultOpen = state.deskConsultCode === s.code;
 
   h += stockHead(s);
-  h += `<div class="actions noprint">
+  h += `<div class="actions desk-stock-actions noprint">
     <button data-act="copy" data-arg="${s.code}">${ic("copy")}<span>요약 복사</span></button>
+    <button data-act="desk-consult" data-arg="${s.code}" aria-expanded="${consultOpen}" class="${consultOpen ? "on" : ""}">${ic("note")}<span>30초 상담</span></button>
     <button data-act="cmpadd" data-arg="${s.code}" class="${inCmp ? "on" : ""}">${ic("cmp")}<span>${inCmp ? "비교 중" : "비교 담기"}</span></button>
     <button data-act="print">${ic("print")}<span>인쇄·PDF</span></button>
     <button data-act="sell" data-arg="${s.code}">${ic("swap")}<span>교체 추천</span></button>
   </div>
+  ${consultOpen ? viewDeskConsult(s) : ""}
   <div class="card">
     <div class="card-h"><div class="card-t">AI 투자의견</div><div class="card-s">${Engine.rankOf(s) ? `${Engine.ranked().length}종목 중 ${Engine.rankOf(s)}위` : "순위 제외 · 데이터 부족"}</div></div>
     ${Engine.isThin(s) ? `<div class="thin-note">재무·컨센서스 데이터가 부족해(PBR·ROE·성장률·목표가·선행PER 중 3개 미만) 점수 신뢰도가 낮습니다. 추천 순위·업종 대표 종목에서 제외됩니다.</div>` : ""}
@@ -615,10 +624,10 @@ function viewWatch() {
 }
 function viewMy() {
   const n = v => v ? " " + v : "";
-  const tabs = [["cmp", "종목 비교" + n(state.cmp.length)],
+  const tabs = [["desk", "오늘 대응"], ["scenario", "모의 영향도"], ["cmp", "종목 비교" + n(state.cmp.length)],
     ["cal", "일정"], ["perf", "추천 성과"], ["watch", "관심종목" + n(state.watch.size)]];
-  if (!["cmp", "cal", "perf", "watch"].includes(state.myTab)) state.myTab = "cmp";
-  const body = { cmp: viewCompare, cal: viewCalendar, perf: viewPerf, watch: viewWatch }[state.myTab]();
+  if (!tabs.some(([v]) => v === state.myTab)) state.myTab = "desk";
+  const body = { desk: viewDeskToday, scenario: viewDeskScenario, cmp: viewCompare, cal: viewCalendar, perf: viewPerf, watch: viewWatch }[state.myTab]();
   return `<div class="sec-title noprint">MY 업무</div><div class="tabs noprint">${tabs.map(([v, l]) => `<button data-act="myt" data-arg="${v}" class="${state.myTab === v ? "on" : ""}">${l}</button>`).join("")}</div>${body}`;
 }
 
@@ -850,12 +859,14 @@ function publicSubscribe() {
     const rect = node.getBoundingClientRect();
     (rect.bottom >= 0 && rect.top <= innerHeight ? visible : remaining).push(id);
   });
-  PUBLIC_LIVE.setSymbols([...Object.values(PUBLIC_INDICES), ...visible, ...remaining]);
+  const monitoring = state.view === "flow" && state.flowTab === "desk-monitor" ? deskMonitorStocks().map(publicStockId) : [];
+  PUBLIC_LIVE.setSymbols([...Object.values(PUBLIC_INDICES), ...monitoring, ...visible, ...remaining]);
 }
 
 function publicUpdate() {
   applyLive();
   renderTicker();
+  refreshDeskMonitor();
   const mode = PUBLIC_LIVE.status();
   const label = { connected: "시세 제공 중", offline: "시세 재연결 중", connecting: "시세 연결 중", unavailable: "수집 시세" }[mode];
   $("#asof").innerHTML = `<b class="${mode === "connected" ? "live-dot" : "stale"}">${label}</b><br>점수 ${DATA_ASOF.slice(5)} 기준`;
@@ -864,6 +875,7 @@ function publicUpdate() {
 
 let LIVE = false, liveTime = null;
 async function liveInit() {
+  if (SNAPSHOT_PREVIEW) return;
   if (PUBLIC_LIVE) {
     let timer;
     window.addEventListener("scroll", () => { clearTimeout(timer); timer = setTimeout(publicSubscribe, 250); }, { passive: true });
@@ -883,35 +895,42 @@ async function liveInit() {
   setInterval(() => { if (!document.hidden) liveTick(); }, 15000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) liveTick(); });
 }
-async function liveTick() {
+async function liveTick(force = false) {
   const codes = new Set();
   document.querySelectorAll(`#v-${state.view} [data-lp], #v-${state.view} [data-lph]`).forEach(e => codes.add(e.dataset.lp || e.dataset.lph));
   if (state.view === "sell" && state.sell) codes.add(state.sell);
   let list = [...codes].filter(c => byCode[c]).slice(0, 100);
   if (hmOn() && hmReg() === "KR") list = [...new Set(list.concat(hmPool().map(s => s.code)))];   // 히트맵: 국내 전 종목
+  let result = "unavailable";
   if (list.length) {
     try {
-      const d = await (await fetch("api/quotes?codes=" + encodeURIComponent(list.join(",")), { cache: "no-store" })).json();
+      const response = await fetch("api/quotes?codes=" + encodeURIComponent(list.join(",")), { cache: "no-store" });
+      if (!response.ok) throw new Error("시세 조회 실패");
+      const d = await response.json();
       for (const [c, q] of Object.entries(d.quotes || {})) {
         const s = byCode[c];
         if (!s || q.price == null) continue;
         s.price = q.price;
         if (q.chg != null) s.chg = q.chg;
         s.liveAt = q.time; s.liveStatus = q.status;
+        result = "received";
       }
-      liveTime = d.time;
+      liveTime = result === "received" ? d.time : null;
       applyLive();
       if (hmOn()) updateHeatmap();
-      liveIndices();
+      void liveIndices(force);
       liveFlows();
       if (state.view === "buy" && state.period === "1D" && state.buy) loadIntraday(state.buy, true);
-    } catch { liveTime = null; }
+    } catch { liveTime = null; result = "error"; }
+  } else {
+    result = await liveIndices(force) ? "received" : "unavailable";
   }
   liveBadge();
+  return result;
 }
 let idxAt = 0;
-async function liveIndices() {
-  if (Date.now() - idxAt < 14000) return;   // 지수는 15초에 한 번
+async function liveIndices(force = false) {
+  if (!force && Date.now() - idxAt < 14000) return false;   // 지수는 15초에 한 번
   idxAt = Date.now();
   try {
     const d = await (await fetch("api/indices", { cache: "no-store" })).json();
@@ -920,7 +939,8 @@ async function liveIndices() {
       if (m && n.value != null) { m.value = n.value; m.chg = n.chg; } else if (!m && n.value != null) MARKET.push(n);
     }
     renderTicker();
-  } catch {}
+    return (d.indices || []).some(n => n.value != null);
+  } catch { return false; }
 }
 let flowAt = 0;
 async function liveFlows() {
@@ -964,24 +984,47 @@ function liveBadge() {
 let refreshing = false;
 async function refreshAll() {
   if (refreshing) return;
+  if (SNAPSHOT_PREVIEW) {
+    toast("수집본 미리보기입니다 · 실시간 시세는 공개 사이트에 연결해야 합니다");
+    return;
+  }
   refreshing = true;
   const btn = $("#refresh");
   btn.classList.add("spin");
+  btn.setAttribute("aria-busy", "true");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
   try {
-    if (LIVE) await liveTick();
-    if (PUBLIC_LIVE) PUBLIC_LIVE.refresh();
-    const t = await (await fetch("data.js?t=" + Date.now(), { cache: "no-store" })).text();
-    const m = t.match(/DATA_ASOF = "([^"]+)"/);
-    if (m && m[1] !== DATA_ASOF) {
-      toast(`새 데이터(${m[1].slice(5)} 기준)로 바꿉니다`);
+    if (PUBLIC_LIVE) publicSubscribe();
+    const [quote, snapshot] = await Promise.allSettled([
+      PUBLIC_LIVE ? PUBLIC_LIVE.refresh() : LIVE ? liveTick(true) : "disabled",
+      fetch("data.js?refresh=" + Date.now(), { cache: "no-store", signal: controller.signal }).then(async response => {
+        if (!response.ok) throw new Error("수집본 조회 실패");
+        const version = (await response.text()).match(/DATA_ASOF = "([^"]+)"/)?.[1];
+        if (!version) throw new Error("수집 시각 없음");
+        return version;
+      }),
+    ]);
+    const version = snapshot.status === "fulfilled" ? snapshot.value : null;
+    if (version && version > DATA_ASOF) {
+      toast(`새 수집본(${version.slice(5)} 기준)으로 바꿉니다`);
       setTimeout(() => location.reload(), 600);
       return;
     }
-    toast(PUBLIC_LIVE ? `시세 갱신 요청 · 점수 ${DATA_ASOF.slice(5)} 기준` : LIVE ? `시세 갱신 완료 · 점수는 최신(${DATA_ASOF.slice(5)} 기준)` : `이미 최신 데이터입니다 (${DATA_ASOF.slice(5)} 기준)`);
-  } catch {
-    toast("인터넷 연결을 확인해 주세요");
+    const result = quote.status === "fulfilled" ? quote.value : "error";
+    if (result === "received") {
+      if (PUBLIC_LIVE && state.view === "buy" && state.period === "1D" && state.buy) loadIntraday(state.buy, true);
+      toast("시세 조회 완료 · 종목별 기준 시각을 확인하세요");
+    } else if (result === "disabled") {
+      toast(version ? `실시간 시세 미연결 · 수집본 ${DATA_ASOF.slice(5)} 기준` : "실시간 시세 미연결 · 수집본 조회 실패");
+    } else {
+      toast(result === "cached" ? "마지막 시세 표시 중 · 공급자 갱신 대기" : "시세를 받아오지 못했습니다 · 기존 데이터 표시 중");
+    }
   } finally {
-    setTimeout(() => { btn.classList.remove("spin"); refreshing = false; }, 500);
+    clearTimeout(timeout);
+    btn.classList.remove("spin");
+    btn.removeAttribute("aria-busy");
+    refreshing = false;
   }
 }
 
@@ -1191,8 +1234,9 @@ function invBars(f) {
 }
 function viewMarket() {
   const tab = state.flowTab || "map";
-  return `<div style="margin-bottom:12px">${seg([["map", "히트맵"], ["tg", "시황"], ["fg", "심리"], ["cr", "신용"], ["flow", "수급"]], tab, "flowtab", "seg-navy")}</div>`
-    + (tab === "map" ? viewHeatmap() : tab === "tg" ? viewTg() : tab === "fg" ? viewFg() : tab === "cr" ? viewCredit() : viewFlow());
+  const tabs = [["map", "히트맵"], ["desk-monitor", "장중 점검"], ["tg", "시황"], ["fg", "심리"], ["cr", "신용"], ["flow", "수급"]];
+  const views = { map: viewHeatmap, "desk-monitor": viewDeskMonitor, tg: viewTg, fg: viewFg, cr: viewCredit, flow: viewFlow };
+  return `<div class="desk-market-tabs">${seg(tabs, tab, "flowtab", "seg-navy")}</div>${(views[tab] || viewHeatmap)()}`;
 }
 
 /* ── 신용·증시자금 (금융투자협회, 클라우드가 하루 2번 live/credit.json 갱신) ── */
@@ -1518,6 +1562,7 @@ function render() {
   if (crOn()) drawCredit();
   if (hmOn()) { drawHeatmap(); hmW = ($("#hm") || {}).clientWidth || 0; hmReg() === "US" ? usRemote() : hmRemote(); }
   ensureDetails();
+  if (state.view === "my" && state.myTab === "desk") void ensureDeskToday();
   if (LIVE) { applyLive(); clearTimeout(window._liveSoon); window._liveSoon = setTimeout(liveTick, 300); }
   if (PUBLIC_LIVE) { applyLive(); publicSubscribe(); }
   const tray = $("#tray");
@@ -1562,6 +1607,12 @@ const ACTIONS = {
   cmpdel: a => { state.cmp = state.cmp.filter(c => c !== a); store.set("cmp", state.cmp); render(); },
   cmpclear: () => { state.cmp = []; store.set("cmp", state.cmp); render(); },
   cmpcopy: () => copyText(compareText(), "비교 요약을 복사했습니다"),
+  deskfilter: a => { deskTodayFilter(a); render(); },
+  desktoggle: a => { deskTodayToggle(a); render(); },
+  "desk-scenario": (a, el) => { if (deskScenarioClick(a, el)) render(); },
+  "desk-monitor": a => { deskMonitorFilter(a); render(); },
+  "desk-consult": a => { state.deskConsultCode = state.deskConsultCode === a ? null : a; render(); },
+  "desk-consult-copy": a => { if (byCode[a]) copyText(deskConsultText(byCode[a]), "상담 카드 내용을 복사했습니다"); },
   myt: a => { state.myTab = a; state.view === "my" ? render() : go("my"); },
   calscope: a => { state.calScope = a; render(); },
   perfmkt: a => { state.perfMkt = a; render(); },
@@ -1582,6 +1633,7 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("change", e => {
   const t = e.target;
+  if (deskScenarioChange(t)) return;
   if (t.dataset.perfbase !== undefined) { state.perfBase = t.value; render(); return; }
   if (t.dataset.scr) { state.scr[t.dataset.scr] = t.value; renderScreenerResults(); }
 });
